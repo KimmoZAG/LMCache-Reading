@@ -32,7 +32,7 @@ python labs/prefix_cache.py
 
 ## 实验 2 · 验证真实的 KV 加载
 
-在 Linux 或有 CUDA 支持的 WSL2 中，用 Qwen3-0.6B 依次跑纯 vLLM 和 vLLM + LMCache。探针发送等长的冷请求、共享前缀请求和首 token 不同的请求，记录 TTFT 和 LMCache 的加载块数。[运行步骤](labs/vllm-mp.md)
+在 Linux 或有 CUDA 支持的 WSL2 中，用 Qwen3-0.6B 依次跑纯 vLLM 和 vLLM + LMCache。探针发送等长的冷请求、共享前缀请求和首 token 不同的请求，记录单 token 生成耗时和 LMCache 的加载块数。[运行步骤](labs/vllm-mp.md)
 
 ## 源码阅读
 
