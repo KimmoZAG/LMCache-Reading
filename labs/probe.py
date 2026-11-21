@@ -26,15 +26,12 @@ def loaded_chunks(metrics_url: str) -> int:
 def ttft_ms(base_url: str, model: str, tokens: list[int]) -> float:
     payload = {
         "model": model,
-        "prompt": tokens,
+        "token_ids": tokens,
         "stream": True,
-        "max_tokens": 1,
-        "temperature": 0,
-        "ignore_eos": True,
-        "return_token_ids": True,
+        "sampling_params": {"max_tokens": 1, "temperature": 0, "ignore_eos": True},
     }
     request = Request(
-        base_url.rstrip("/") + "/v1/completions",
+        base_url.rstrip("/") + "/inference/v1/generate",
         json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
     )
@@ -98,7 +95,7 @@ def run(args: argparse.Namespace) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server", default="http://127.0.0.1:8000", help="vLLM base URL")
+    parser.add_argument("--server", default="http://127.0.0.1:18000", help="vLLM base URL")
     parser.add_argument("--model", default="Qwen/Qwen3-0.6B", help="Served model name")
     parser.add_argument("--metrics-url", help="Enable LMCache checks using this Prometheus URL")
     parser.add_argument(
