@@ -12,20 +12,54 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 
-LOADED_CHUNKS = re.compile(
-    r"^lmcache_mp_num_chunks_loaded_total(?:\{.*\})?[ \t]+(\S+)", re.MULTILINE
+CHUNK_COUNTERS = re.compile(
+    r"^(lmcache_mp_(?:l1_write_chunks|num_chunks_loaded)_total)(?:\{.*\})?[ \t]+(\S+)",
+    re.MULTILINE,
 )
 METRICS_URL = "http://127.0.0.1:8080/metrics"
+CHUNK_SIZE = 256
 
 
-def loaded_chunks(metrics_url: str) -> int:
-    # The counter has no series until the first successful retrieve.
+def cache_counters(metrics_url: str) -> tuple[int, int]:
+    # Prometheus has no series for a counter until its first event.
     with urlopen(metrics_url, timeout=10) as response:
         metrics = response.read().decode("utf-8")
-    return sum(int(float(value)) for value in LOADED_CHUNKS.findall(metrics))
+    written = "lmcache_mp_l1_write_chunks_total"
+    loaded = "lmcache_mp_num_chunks_loaded_total"
+    totals = {written: 0, loaded: 0}
+    for name, value in CHUNK_COUNTERS.findall(metrics):
+        totals[name] += int(float(value))
+    return totals[written], totals[loaded]
 
 
-def run(args: argparse.Namespace) -> bool:
+def wait_for_chunks(
+    label: str, before: tuple[int, int], expected: tuple[int, int], timeout: float
+) -> tuple[int, int]:
+    deadline = time.monotonic() + timeout
+    while True:
+        written, loaded = cache_counters(METRICS_URL)
+        delta = written - before[0], loaded - before[1]
+        if min(delta) < 0:
+            raise ValueError(f"{label}: LMCache counters reset during the request.")
+        if delta == expected:
+            return delta
+
+        state = (
+            f"{label}: expected {expected[0]} writes and {expected[1]} loads, "
+            f"observed {delta[0]} and {delta[1]}"
+        )
+        if delta[0] > expected[0] or delta[1] > expected[1]:
+            raise ValueError(f"{state}. Check the seed and use a dedicated LMCache server.")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"{state} within {timeout:g}s. Check the LMCache commit logs.")
+        time.sleep(min(0.2, remaining))
+
+
+def run(args: argparse.Namespace) -> None:
+    if args.lmcache:
+        cache_counters(METRICS_URL)
+
     # The offline API can run the model in this process and only needs token IDs.
     os.environ.setdefault("VLLM_ENABLE_V1_MULTIPROCESSING", "0")
     os.environ.setdefault("VLLM_USE_V2_MODEL_RUNNER", "0")
@@ -36,7 +70,6 @@ def run(args: argparse.Namespace) -> bool:
 
     transfer = None
     if args.lmcache:
-        loaded_chunks(METRICS_URL)
         transfer = KVTransferConfig(
             kv_connector="LMCacheMPConnector",
             kv_connector_module_path="lmcache.integration.vllm.lmcache_mp_connector",
@@ -69,42 +102,42 @@ def run(args: argparse.Namespace) -> bool:
     seed = args.seed if args.seed is not None else secrets.randbits(32)
     generator = random.Random(seed)
     prefix = [generator.randrange(256, 8192) for _ in range(args.prefix_tokens)]
-    warmup = [generator.randrange(8192, 16384) for _ in range(args.prefix_tokens + 8)]
-    prompts = (
-        ("cold", prefix + [80] * 8),
-        ("shared prefix", prefix + [81] * 8),
-        ("changed first token", [16384] + prefix[1:] + [81] * 8),
-    )
+    tail_size = 8
+    if (len(prefix) + tail_size) % CHUNK_SIZE == 0:
+        # Leave a tail after the final full chunk for the model to compute.
+        tail_size += 1
+    prompt_size = len(prefix) + tail_size
+    full_chunks = prompt_size // CHUNK_SIZE
+    shared_chunks = len(prefix) // CHUNK_SIZE
 
-    print(f"Seed: {seed}. Prefix: {len(prefix)} tokens. Prompt: {len(prompts[0][1])} tokens.")
-    llm.generate({"prompt_token_ids": warmup}, sampling, use_tqdm=False)
-    if args.lmcache:
-        time.sleep(args.settle_seconds)
+    if args.expect_resident:
+        prompts = [("resident prefix", prefix + [82] * tail_size, shared_chunks)]
+    else:
+        warmup = [generator.randrange(8192, 16384) for _ in range(prompt_size)]
+        prompts = [
+            ("warmup", warmup, 0),
+            ("cold", prefix + [80] * tail_size, 0),
+            ("shared prefix", prefix + [81] * tail_size, shared_chunks),
+            ("changed first token", [16384] + prefix[1:] + [81] * tail_size, 0),
+        ]
 
-    print(f"{'request':<22}{'latency (ms)':>14}{'LMCache loaded chunks':>25}")
-    loads = []
-    for label, tokens in prompts:
-        before = loaded_chunks(METRICS_URL) if args.lmcache else 0
+    print(f"Seed: {seed}. Prefix: {len(prefix)} tokens. Prompt: {prompt_size} tokens.")
+    print(f"{'request':<22}{'latency (ms)':>14}{'L1 writes':>14}{'worker loads':>15}")
+    for label, tokens, expected_loads in prompts:
+        before = cache_counters(METRICS_URL) if args.lmcache else (0, 0)
         started = time.perf_counter()
         result = llm.generate({"prompt_token_ids": tokens}, sampling, use_tqdm=False)
         latency = (time.perf_counter() - started) * 1000
         if len(result[0].outputs[0].token_ids) != 1:
             raise ValueError("Expected one generated token per request.")
-        loaded = "-"
+        writes, loads = "-", "-"
         if args.lmcache:
-            # Give asynchronous stores and metric events time to finish.
-            time.sleep(args.settle_seconds)
-            delta = loaded_chunks(METRICS_URL) - before
-            if delta < 0:
-                raise ValueError("The LMCache counter reset during the probe.")
-            loads.append(delta)
-            loaded = str(delta)
-        print(f"{label:<22}{latency:>14.1f}{loaded:>25}")
-
-    if not args.lmcache:
-        return True
-    cold, shared, changed = loads
-    return cold == 0 and shared > 0 and changed == 0
+            if args.settle_seconds:
+                time.sleep(args.settle_seconds)
+            expected = full_chunks - expected_loads, expected_loads
+            writes, loads = wait_for_chunks(label, before, expected, args.wait_timeout)
+        if label != "warmup":
+            print(f"{label:<22}{latency:>14.1f}{writes:>14}{loads:>15}")
 
 
 def main() -> None:
@@ -118,29 +151,34 @@ def main() -> None:
         "--prefix-tokens", type=int, default=1024, metavar="256..2048",
         help="Number of identical token IDs in the pair",
     )
-    parser.add_argument("--seed", type=int, help="Reuse a prompt set on a fresh server")
+    parser.add_argument("--seed", type=int, help="Reproduce the same prefix across runs")
     parser.add_argument(
-        "--settle-seconds", type=float, default=4.0,
-        help="Wait for LMCache stores and metrics after each request",
+        "--expect-resident", action="store_true",
+        help="Verify reuse from an earlier process with the same seed and prefix length",
+    )
+    parser.add_argument(
+        "--wait-timeout", type=float, default=30.0,
+        help="Seconds to wait for expected LMCache counters after each request",
+    )
+    parser.add_argument(
+        "--settle-seconds", type=float, default=0.0,
+        help="Optional extra delay before checking LMCache counters",
     )
     args = parser.parse_args()
     if not 256 <= args.prefix_tokens <= 2048:
         parser.error("--prefix-tokens must be between 256 and 2048")
+    if args.expect_resident and (not args.lmcache or args.seed is None):
+        parser.error("--expect-resident requires --lmcache and an explicit --seed")
+    if not math.isfinite(args.wait_timeout) or args.wait_timeout <= 0:
+        parser.error("--wait-timeout must be finite and positive")
     if not math.isfinite(args.settle_seconds) or args.settle_seconds < 0:
         parser.error("--settle-seconds must be finite and nonnegative")
     if not (args.model_dir / "config.json").is_file():
         parser.error("Download the Qwen3-0.6B config.json as described in labs/vllm-mp.md.")
     try:
-        success = run(args)
+        run(args)
     except (URLError, TimeoutError, ValueError) as error:
         parser.exit(1, f"Probe failed: {error}\n")
-    if not success:
-        parser.exit(
-            1,
-            "Expected zero loads for cold/changed-first-token and positive loads "
-            "for the shared prefix. Check the LMCache logs, or retry with a fresh "
-            "seed and a longer --settle-seconds.\n",
-        )
 
 
 if __name__ == "__main__":

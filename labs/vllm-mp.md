@@ -39,27 +39,36 @@ LMCACHE_TRACK_USAGE=false lmcache server \
   --supported-transfer-mode engine_driven
 ```
 
-等 LMCache 就绪，回到原来的终端重跑同一组输入。`--lmcache` 加载 MP connector 并读取 Prometheus 计数。每组开始前的预热请求使用另一组 token ID。
+等新启动的 LMCache 就绪，回到原来的终端重跑同一组输入。`--lmcache` 加载 MP connector 并读取 Prometheus 计数。基线与接入组都先用独立前缀预热。
 
 ```bash
 python labs/probe.py --seed 42 --lmcache
 ```
 
-## 4. 看结果
+## 4. 从新的 vLLM 进程读回
 
-| 探针请求 | 输入 | 预期加载块数 |
-| --- | --- | ---: |
-| `cold` | 1024 个前缀 token + 8 个尾部 token | 0 |
-| `shared prefix` | 前缀相同，换掉末尾 8 个 token | 4 |
-| `changed first token` | 在上一条基础上换掉第一个 token | 0 |
+等上一条 Python 命令成功退出，保持 LMCache 服务运行。用相同的模型目录、seed 和共同前缀长度开启新的 Python 进程。
 
-在实验专用实例上运行探针，使指标差值对应当前请求。探针用每次请求前后的 `lmcache_mp_num_chunks_loaded_total` 差值检查块是否实际加载。LMCache 终端的存储和加载日志提供另一处证据。表中的耗时从 Python 调用 `generate` 到单个生成 token 返回，包含调度、查询、传输和计算。判断机制以加载块数为准，耗时可以用多轮中位数比较。[LMCache 指标说明](https://docs.lmcache.ai/mp/observability/metrics.html)
+```bash
+python labs/probe.py --seed 42 --lmcache --expect-resident
+```
 
-四个块大约有 112 MiB 的 KV 数据。按 FP16 计算，单 token 的 KV 大小约为 2 份张量 × 28 层 × 8 个 KV 头 × 128 维 × 2 字节，即 112 KiB。可以用这个估算理解 CPU 缓存容量和加载开销。[Qwen3-0.6B 模型配置](https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/config.json)
+这个模式发出一条有共同前缀、末尾再次变化的请求。第一条请求就应有 `L1 writes = 0`、`worker loads = 4`。在 WSL2 和 RTX 4060 上，两个独立的 Python 进程验证了这个结果，服务端也为后一个进程记录了 `Retrieved 1024 tokens`。
 
-### 一轮实测
+## 5. 读懂指标
 
-在 WSL2 和 RTX 4060 上以 `--seed 42` 运行。共享前缀请求加载了 4 块，服务端日志也记录了 1024 个 token 的加载。日志中的读取阶段耗时约 1.21 秒，本机消息传输和 KV 回填计入了这次请求耗时。
+| 探针请求 | 输入与状态 | 预期 L1 写入 | 预期 worker 加载 |
+| --- | --- | ---: | ---: |
+| `cold` | 1024 个前缀 token + 8 个尾部 token | 4 | 0 |
+| `shared prefix` | 前缀相同，换掉末尾 8 个 token | 0 | 4 |
+| `changed first token` | 在上一条基础上换掉第一个 token | 4 | 0 |
+| `resident prefix` | 新的 vLLM 进程读取相同前缀 | 0 | 4 |
+
+在实验专用实例上运行探针，使指标差值对应当前请求。探针在每次调用前读出 `lmcache_mp_l1_write_chunks_total` 和 `lmcache_mp_num_chunks_loaded_total`，生成返回后轮询，直到读写差值符合预期才发下一条请求。L1 写入指标在写完后增加。worker 加载指标在读回完成后增加。冷请求写完和第二条开始查询之间有了可观察的先后关系。[LMCache 指标说明](https://docs.lmcache.ai/mp/observability/metrics.html)
+
+### 一轮延迟对照
+
+在 WSL2 和 RTX 4060 上以 `--seed 42` 运行。耗时从 Python 调用 `generate` 到单个生成 token 返回，包含调度、查询、传输和计算。指标轮询发生在计时之后。共享前缀请求加载了四块，约 112 MiB。服务端的整段读取阶段耗时约 1.21 秒。[KV 大小的估算](../notes/source-walk.md#10-按-kv-形状估算每次传输的数据量)
 
 | 请求 | 纯 vLLM 耗时（ms） | vLLM + LMCache 耗时（ms） | 实际加载块数 |
 | --- | ---: | ---: | ---: |
@@ -69,6 +78,6 @@ python labs/probe.py --seed 42 --lmcache
 
 ### 继续实验
 
-- 同一 LMCache 进程中重跑时，换一个 `--seed` 以获得冷前缀。要对照两种服务，给这轮基线和 LMCache 使用同一 seed。
-- 如果共享前缀未命中，先检查终端 C 的写入日志。若写入完成较慢，可换 seed 并增加 `--settle-seconds`。
-- 将 `--prefix-tokens` 分别设为 256、1024、2048，记录加载块数和单 token 请求耗时。每种长度都对比两种运行模式。
+- 对照纯 vLLM 和 LMCache 时，两次用同一 seed。保留同一个 LMCache 服务再做一轮冷请求实验时，换个 seed 或采用脚本随机生成并打印的 seed。
+- 如果探针报告未等到足够的读写，先检查 LMCache 日志中的提交和加载。写入较慢时，可以增加 `--wait-timeout`。重跑冷请求时用新的 seed，避免把前一次写入的块当成新的写入。
+- 将 `--prefix-tokens` 设为 1000、1024、2048。预期共享前缀加载 3、4、8 块。先核对加载数，再用多轮的单 token 请求耗时比较不同长度。
