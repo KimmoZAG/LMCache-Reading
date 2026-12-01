@@ -31,6 +31,12 @@ flowchart LR
 
 在 lookup 确定前缀可用后，`prepare_retrieve` 准备预取结果，inline 返回编码后的张量。worker 解封数据后将 chunk scatter 到调度器分配的 GPU blocks，完成传输的提交和请求推进依赖对应的事件。SHM 路径会交换 slots 并在提交读取时释放读锁。跟代码时可在 `prepare_retrieve`、worker scatter、`commit_retrieve` 旁分别记下时间点。[服务端读取](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/engine_driven_transfer.py#L651) · [Worker 读取](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/transfer_context/worker_transfer.py#L1183)
 
+### 切换 inline、SHM 和 CUDA IPC { #transfer-path }
+
+<div class="lm-exercise" data-lm-module="transfer-path" role="region" aria-labelledby="transfer-path">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 为什么同样的 112 MiB 会有不同延迟
 
 路径的额外成本可能来自 CPU 内存复制、张量打包、RPC 往返、PCIe 传输与 GPU 同步。把 `112 MiB / 某段耗时` 算出的数解释成该路径的有效速率。跨模式比较时保持 token、chunk、L1 介质和 worker 数相同，先确认读回块数一致，再看不同阶段占比。[实测路径与数据](../evaluation/results.md) · [第二轮性能实验](../labs/benchmark.md)

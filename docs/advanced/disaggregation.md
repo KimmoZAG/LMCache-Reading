@@ -25,6 +25,12 @@ flowchart LR
 
 第一次 A 到 prefill 实例，无已有前缀时它计算 1032 个输入 token 的 KV。decode 实例接到当前请求所需的 KV 后继续生成。稍后 B 到 prefill 流程中，可先尝试复用 A 的 1024-token 前缀。B 仍需完成自己的尾段计算，当前请求完整所需的数据仍要完成 P/D 交接。于是 C 的不同首 token 仍可完成一次正常 P/D，但它的跨请求前缀复用不同。
 
+### 调节 P/D 时间线 { #pd-scheduler }
+
+<div class="lm-exercise" data-lm-module="pd-scheduler" role="region" aria-labelledby="pd-scheduler">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 决定是否实验
 
 对照同机混部、P/D 与 P/D + 跨请求缓存三组。先用同等 GPU 预算、相同输出长度与输入到达率跑可比流量。用下面三类数据来核对每个阶段的成本。

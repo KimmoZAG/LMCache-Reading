@@ -53,6 +53,12 @@ B 的中位数为 **57.4 ms**（纯 vLLM）和 **1633.5 ms**（LMCache inline）
 
 旧版实验同一输入的单轮记录为基线 A/B/C **68.0 / 65.3 / 58.3 ms**，MP A/B/C **99.3 / 1398.3 / 66.0 ms**。两次实验都观察到 B 加载四块，具体耗时随运行变化。[旧版原始记录](https://github.com/KimmoZAG/LMCache-Reading/blob/56c462030c2c3a68a4e49aea90756315f83e9cc3/docs/labs/vllm-mp.md#timings)
 
+### 回放三轮实测 { #benchmark-replay }
+
+<div class="lm-exercise" data-lm-module="benchmark-replay" role="region" aria-labelledby="benchmark-replay">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 从数字得到判断
 
 B 加载约 112 MiB。seed 42 的 B 调用耗时 1633.5 ms，服务端记录的 retrieve 时段为 1473 ms。用裸载荷除以这个时段，折算约 **76 MiB/s**。该计时从服务端 prepare 之后开始，到 `commit_retrieve` 时结束，可与完整请求计时对照。定位单次拷贝带宽时要给拷贝单独计时。[KV 字节推导](../concepts/capacity.md#kv-size) · [Retrieve 计时点](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/engine_driven_transfer.py#L691)

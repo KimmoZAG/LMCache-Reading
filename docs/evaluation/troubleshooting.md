@@ -2,6 +2,12 @@
 
 先把问题归到某个可观测的阶段。探针报 `expected 0 writes and 4 loads, observed 0 and 0` 时，按从输入、查询、读回到指标的顺序逐层核实。单机的 [实验计数表](../labs/vllm-mp.md#expected-counters) 是这里的对照。
 
+## 选择下一步排查 { #diagnosis }
+
+<div class="lm-exercise" data-lm-module="diagnosis" role="region" aria-labelledby="diagnosis">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 1. 环境是否就绪
 
 ```bash

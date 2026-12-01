@@ -21,6 +21,12 @@
 4. 验证失效边界。改模板、改模型版本标识，分别只重启 vLLM 和只重启实验专用 LMCache。按原假设或故障定位解释每项状态变化。
 5. 勾勒收益边界。用 [多轮实验](../labs/benchmark.md) 把数据按输入长度、命中来源和并发分组。写下在哪些运行条件下继续采用 APC-only。
 
+### 生成自己的缓存试点卡 { #trial-plan }
+
+<div class="lm-exercise" data-lm-module="trial-plan" role="region" aria-labelledby="trial-plan">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 任务三 · 写成可复核的报告
 
 | 需要写清 | 最少证据 |

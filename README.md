@@ -2,7 +2,7 @@
 
 一套中文 LMCache 研读与实验手册，从一对只在尾部不同的请求开始，跟踪 KV 缓存怎样形成、命中、跨进程回填，也用真实对照解释 **命中为什么有时更慢**。
 
-**[在线学习手册](https://kimmozag.github.io/LMCache-Reading/)** · [学习路线](docs/start/roadmap.md) · [实测记录](docs/evaluation/results.md)
+**[在线学习手册](https://kimmozag.github.io/LMCache-Reading/)** · [18 个互动练习](https://kimmozag.github.io/LMCache-Reading/interactive/) · [学习路线](docs/start/roadmap.md) · [实测记录](docs/evaluation/results.md)
 
 | 路径 | 读完能做什么 |
 | --- | --- |

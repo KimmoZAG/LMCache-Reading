@@ -16,6 +16,12 @@
 
 APC 开启时，调度代码可把查询起点推进到本地已覆盖、满足对齐的边界。以一段 1024-token 前缀已有 512 token 在 GPU 上为例，开启 APC 后仍可能需要外部补齐剩余 512 token，具体按可用块与对齐取范围。实验用 APC 关闭，将 `num_computed_tokens` 的起始影响降至最小。[APC 覆盖与查询起点](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1355)
 
+### 分配本地命中与外部回填 { #apc-coverage }
+
+<div class="lm-exercise" data-lm-module="apc-coverage" role="region" aria-labelledby="apc-coverage">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## Worker 搬运并回报
 
 `start_load_kv` 将加载请求提交给 worker adapter。对 B 来说，逻辑四个 chunk 要映射到前缀的 64 个引擎 block。每个 block 的实际 ID 来自本次分配，GPU 上可以是非连续位置。传输策略根据 ID 落入正确 slots。新产生的可缓存 KV 从保存路径交给后端，完成情况由 worker 汇报引擎侧，以便回收或继续使用对应数据。[加载入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L933) · [写回入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1020) · [完成轮询](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1083)

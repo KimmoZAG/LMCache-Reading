@@ -9,6 +9,12 @@
 - 把缓存对象交给另一条查询代表更换引擎。重新构造缓存对象代表新启动 LMCache。传入同一份 L2 集合代表能恢复的后端。
 - `--l2` 模拟写入立即完成的持久层。命中时收集 L2 块并在读完后保留到 L1。真实 LMCache 的异步写入、读锁、水位淘汰和预取策略见 [存储生命周期](../internals/storage.md)。
 
+### 操作 LRU 和两层缓存 { #lru-playground }
+
+<div class="lm-exercise" data-lm-module="lru-playground" role="region" aria-labelledby="lru-playground">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 两组对照
 
 ```bash

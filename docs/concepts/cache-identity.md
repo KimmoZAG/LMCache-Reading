@@ -27,6 +27,12 @@
 
 生产部署里，还要把 checkpoint revision、LoRA 适配器、KV dtype、分组、并行布局一起考虑。这个版本的键包含的是引擎报告的模型名等字段。滚动更换同名模型权重时，用可区分模型版本的标识或隔离缓存域来约束数据复用。多租户场景由可信请求入口分配缓存域，并结合服务认证与访问控制。[vLLM 缓存键与隔离](https://docs.vllm.ai/en/stable/design/prefix_caching/#cache-isolation-for-security) · [LMCache HTTP API](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/docs/source/mp/http_api.rst)
 
+### 变更对象键字段 { #key-identity }
+
+<div class="lm-exercise" data-lm-module="key-identity" role="region" aria-labelledby="key-identity">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 命中前的检查顺序
 
 1. 确认走同一套 token 化路径，比较完整前缀的 token ID。

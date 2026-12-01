@@ -18,6 +18,12 @@ RAG 请求常把多个检索结果拼进 prompt。相同文档可能在不同请
 
 上游 MP 的实现可从 blend 模块读匹配、取回、重排与位置处理。读版本配置时核对 `--engine-type blend`、设备、connector 和传输模式要求。[BlendModule](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/blend/module.py) · [位置处理代码](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/blend/rope.py)
 
+### 重新排列检索文档 { #rag-reorder }
+
+<div class="lm-exercise" data-lm-module="rag-reorder" role="region" aria-labelledby="rag-reorder">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 设计一组有说服力的测试
 
 | 分组 | 文档与顺序 | 观测重点 |

@@ -85,6 +85,12 @@ python labs/probe.py --seed 42 --lmcache --wait-timeout 60
 
 这次 `cold` 应重新 **写 4 / 读 0**，紧接着的 `shared prefix` 应恢复 **写 0 / 读 4**。两次重启合起来确认 L1 数据由独立 LMCache 进程持有。[实测输出与证据](../evaluation/results.md)
 
+### 预测重启后的读回 { #restart-quiz }
+
+<div class="lm-exercise" data-lm-module="restart-quiz" role="region" aria-labelledby="restart-quiz">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 5. 读时间，用负对照检查实验 { #timings }
 
 从 `generate` 调用到首个 token 返回的耗时涵盖单次请求的调度、查找、读回与计算。counter 轮询发生在计时结束以后。即使 B 读回四块，也要用纯 vLLM 的同一输入作基线。在仓库实测的 inline 路径，读回 112 MiB 使 B 比纯 vLLM 的重新 prefill 慢。[实测延迟](../evaluation/results.md#timings) · [字节计算](../concepts/capacity.md#kv-size)

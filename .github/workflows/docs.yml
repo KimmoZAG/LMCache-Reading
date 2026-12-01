@@ -24,6 +24,8 @@ jobs:
           python-version: "3.12"
       - name: Install documentation dependencies
         run: python -m pip install -r requirements-docs.txt
+      - name: Validate interactive exercises
+        run: node --test tests/learning.test.mjs
       - name: Build and validate the site
         run: zensical build --clean --strict
       - name: Upload Pages artifact

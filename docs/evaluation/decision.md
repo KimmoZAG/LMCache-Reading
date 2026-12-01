@@ -26,6 +26,12 @@
 
 当 `p=0.6`，这个假设下平均节省 42 ms。上线时按前缀长度和负载分别估计，读回成本与 p99 会随队列和带宽变化。写回若能被完全重叠，其关键路径成本可以按观测调整。用实际样本验证 [延迟模型](../concepts/measurement.md)。
 
+### 寻找值得复用的命中率 { #break-even }
+
+<div class="lm-exercise" data-lm-module="break-even" role="region" aria-labelledby="break-even">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 把方案变成可撤回的小试点
 
 1. 从一天的真实流量提取分布，保留 token 长度、共享前缀长度、到达间隔与输出长度。以业务许可的方式准备脱敏回放样本。

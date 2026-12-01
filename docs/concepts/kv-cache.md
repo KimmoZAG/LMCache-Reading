@@ -36,6 +36,12 @@ flowchart LR
 
 把 A/B 的长度设成 1032、共同前缀设成 1024。B 若读回完整前缀，仍需 prefill 末尾 8 个位置并产生首个输出。后续 decode 会依照各步输出继续计算。如果整段 prompt 都有可用 KV，调度器仍会安排产生首个 token 所需的计算，实际可加载范围以引擎和 connector 为准。[MP 调度器代码](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1446)
 
+### 逐步推进 prefill 与 decode { #kv-timeline }
+
+<div class="lm-exercise" data-lm-module="kv-timeline" role="region" aria-labelledby="kv-timeline">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 三次复用的范围
 
 | 场景 | 触发时机 | 数据从哪里来 |

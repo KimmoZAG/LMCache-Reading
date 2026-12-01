@@ -26,6 +26,12 @@
 
 按整个模型估出的字节适用于这个 TP=1 的全注意力例子。比较 tensor parallel 方案时要看各 rank 保存的实际头数、是否有复制以及每 rank 的传输。混合注意力、滑窗、MLA、低精度 KV 都应按实际存储的张量、有效窗口和元数据分别计算。
 
+### 计算 KV 和 L1 容量 { #kv-budget }
+
+<div class="lm-exercise" data-lm-module="kv-budget" role="region" aria-labelledby="kv-budget">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 粒度变化的代价
 
 把 256 改成 512，1024-token 的前缀仍是 112 MiB，但请求从四块变成两块。1000-token 共同前缀在 256 粒度下保住三个整块即 768 token，512 粒度下保住一个整块即 512 token。小块保留更细的前缀边界，同时引入更多键、请求和管理操作。大块可能更容易摊薄固定传输成本，尾段损失和单次分配压力随之增加。[LMCache 系统设计](https://arxiv.org/abs/2510.09665v2)

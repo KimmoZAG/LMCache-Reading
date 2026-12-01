@@ -59,6 +59,12 @@ sequenceDiagram
 
 查到键、数据已在 L1、GPU 加载已完成分别发生在不同阶段。实验以对应的计数或日志定位进度。[服务端查询](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/lookup.py#L192) · [Worker 入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L933) · [证据对照](measurement.md)
 
+### 推进 A、B、C 的请求时序 { #mp-trace }
+
+<div class="lm-exercise" data-lm-module="mp-trace" role="region" aria-labelledby="mp-trace">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 谁重启，哪些数据跟着走
 
 结束 A 的 vLLM 进程后，它的 GPU blocks 会释放。独立 LMCache 服务继续运行时，前四块可经同一缓存身份被新的 vLLM 进程读到。继续停止该 LMCache 服务时，实验的 CPU L1 随服务退出。下次访问冷启动的服务，应重新写入四块。若另有 L2，则要单独核对写入是否成功、数据与索引能否恢复以及重启后的查询结果。[GPU 重启实验](../labs/vllm-mp.md#restart) · [存储生命周期](../internals/storage.md)

@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { evaluation } from "../docs/assets/learning/evaluation.mjs";
+import { foundations } from "../docs/assets/learning/foundations.mjs";
+import {
+  benchmarkRows, cacheEconomics, chunkCoverage, commonPrefix, differentKeyFields, kvBytesPerToken,
+  median, parseTokenIds, promotePrefix, reorderedDocuments, scheduleRequests, TeachingCache,
+} from "../docs/assets/learning/models.mjs";
+import { systems } from "../docs/assets/learning/systems.mjs";
+
+test("every registered exercise has a linked section and a unique catalog entry", () => {
+  const modules = { ...foundations, ...systems, ...evaluation };
+  const catalog = readFileSync(new URL("../docs/interactive.md", import.meta.url), "utf8");
+  const entries = [...catalog.matchAll(/\]\(([^#)]+)#([^)\s]+)\)\{ data-lm-link="([^"]+)" \}/g)];
+  assert.equal(entries.length, 18);
+  assert.deepEqual(entries.map(([, , , id]) => id).sort(), Object.keys(modules).sort());
+
+  for (const [, path, anchor, id] of entries) {
+    const chapter = readFileSync(new URL(`../docs/${path}`, import.meta.url), "utf8");
+    assert.equal(anchor, id);
+    assert.ok(chapter.includes(`{ #${anchor} }`), path);
+    assert.equal(chapter.split(`data-lm-module="${id}"`).length, 2, path);
+  }
+});
+
+test("the prefix comparison accepts token separators and stops at the first change", () => {
+  assert.deepEqual(parseTokenIds("1， 2, 3  4294967295"), [1, 2, 3, 4294967295]);
+  assert.deepEqual(parseTokenIds(" "), []);
+  assert.throws(() => parseTokenIds("1 -9"), RangeError);
+  assert.throws(() => parseTokenIds("4294967296"), RangeError);
+  assert.throws(() => parseTokenIds("1 ".repeat(25)), RangeError);
+  assert.equal(commonPrefix([1, 2, 3], [9, 2, 3]), 0);
+  assert.equal(commonPrefix([1, 2, 3], [1, 2]), 2);
+  assert.deepEqual(chunkCoverage(1000, 256), { chunks: 3, covered: 768, remainder: 232 });
+  assert.deepEqual(chunkCoverage(1024, 256), { chunks: 4, covered: 1024, remainder: 0 });
+});
+
+test("request ID is distinct from the five stored key fields", () => {
+  const original = { hash: "h4", model: "demo", rank: 0, group: 0, salt: "a", requestId: "1" };
+  assert.deepEqual(differentKeyFields(original, { ...original, requestId: "2" }), []);
+  assert.deepEqual(differentKeyFields(original, { ...original, salt: "b", rank: 1 }), ["rank", "salt"]);
+});
+
+test("the capacity and GPU coverage controls reproduce the documented Qwen example", () => {
+  const perToken = kvBytesPerToken(28, 8, 128, 2);
+  assert.equal(perToken, 112 * 1024);
+  assert.equal(perToken * 256, 28 * 1024 ** 2);
+  assert.deepEqual(promotePrefix(1032, 1024, 512, 1024), { gpu: 512, external: 512, compute: 8 });
+  assert.deepEqual(promotePrefix(1032, 1024, 1024, 256), { gpu: 1024, external: 0, compute: 8 });
+});
+
+test("L2 can recover a missing leading block and survive the modelled cache restart", () => {
+  const a = ["A0", "A1"];
+  const pressure = ["C0", "C1", "C2"];
+  for (const keepL2 of [false, true]) {
+    const cache = new TeachingCache(4, keepL2);
+    cache.write(a);
+    assert.deepEqual(cache.readPrefix(a), { l1: 2, l2: 0 });
+    cache.write(pressure);
+    assert.deepEqual(Array.from(cache.l1), ["A1", ...pressure]);
+    assert.deepEqual(cache.readPrefix(a), keepL2 ? { l1: 1, l2: 1 } : { l1: 0, l2: 0 });
+    cache.restart();
+    assert.deepEqual(cache.readPrefix(a), keepL2 ? { l1: 0, l2: 2 } : { l1: 0, l2: 0 });
+  }
+});
+
+test("the replay retains the measured median and the gain model handles an uneconomic path", () => {
+  const shared = benchmarkRows("shared");
+  assert.equal(median(shared.map(row => row.baseline)), 57.4);
+  assert.equal(median(shared.map(row => row.mp)), 1633.5);
+  assert.deepEqual(shared.map(row => row.loaded), [4, 4, 4]);
+  assert.deepEqual(cacheEconomics(0.6, 120, 35, 5, 10), { gain: 42, threshold: 15 / 95 });
+  assert.equal(cacheEconomics(1, 10, 20, 5, 0).threshold, null);
+});
+
+test("P/D reserves the handoff and decode stages before another request can use them", () => {
+  const { mixed, split } = scheduleRequests(4, 30, 80, 20, 120);
+  assert.equal(mixed.at(-1).end, 800);
+  assert.equal(split.at(-1).end, 580);
+  assert.equal(split[1].decodeStart, split[0].end);
+  const slowLink = scheduleRequests(2, 0, 80, 240, 120).split;
+  assert.equal(slowLink[1].handoffStart, slowLink[0].handoffEnd);
+});
+
+test("swapping document order preserves candidate fragments and shrinks the true prefix", () => {
+  const original = ["D1", "D2", "D3"];
+  assert.deepEqual(reorderedDocuments(original, ["D2", "D1", "D3"], { D1: 256, D2: 512, D3: 256 }, 256), {
+    count: 0, prefixTokens: 256, candidateTokens: 1024,
+  });
+});

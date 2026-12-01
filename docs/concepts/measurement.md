@@ -13,6 +13,12 @@
 
 固定版本的实验探针采集 `lmcache_mp_l1_write_chunks_total` 与 `lmcache_mp_num_chunks_loaded_total` 的请求前后差值。前者订阅 L1 写完成事件，后者由服务端的 `MP_RETRIEVE_END` 统计交给 worker 的块数。把这两个计数与同一条请求的成功生成一起检查，能确认实验观测到的传输行为。多个请求共用实例时，用时间窗、标签或请求日志归因。[L1 counter](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/l1.py#L64) · [Engine counter](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/engine.py#L52)
 
+### 推进写入计数与读取时序 { #counter-trace }
+
+<div class="lm-exercise" data-lm-module="counter-trace" role="region" aria-labelledby="counter-trace">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 ## 用同一套定义读分母
 
 - **请求命中率**可定义为至少加载一个外部 chunk 的请求数 / 全部请求数。它把加载一块与加载八块都记为一次。

@@ -6,8 +6,8 @@ title: 首页
 
 **同一份长文档被问了两次，第二次能省下多少 GPU 计算？** 从这条请求出发，算出前缀命中的块数，跟踪 KV 从 vLLM 到 LMCache 再回到 GPU 的过程，然后用实测判断复用是否划算。
 
-[查看学习路线](start/roadmap.md){ .md-button .md-button--primary }
-[运行第一个 CPU 实验](labs/prefix-cache.md){ .md-button }
+[进入 18 个互动练习](interactive.md){ .md-button .md-button--primary }
+[查看学习路线](start/roadmap.md){ .md-button }
 
 ## 从你关心的问题开始
 

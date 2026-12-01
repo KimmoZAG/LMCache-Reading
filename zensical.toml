@@ -5,12 +5,15 @@ site_url = "https://kimmozag.github.io/LMCache-Reading/"
 repo_url = "https://github.com/KimmoZAG/LMCache-Reading"
 repo_name = "KimmoZAG/LMCache-Reading"
 edit_uri = "edit/main/docs/"
+extra_css = ["assets/learning/interactive.css"]
+extra_javascript = ["assets/learning/index.mjs"]
 nav = [
   { "首页" = "index.md" },
   { "开始学习" = [
     { "学习路线" = "start/roadmap.md" },
     { "版本与适用范围" = "start/versions.md" },
   ] },
+  { "互动练习" = "interactive.md" },
   { "基础原理" = [
     { "一次推理里的 KV Cache" = "concepts/kv-cache.md" },
     { "前缀、分块与链式哈希" = "concepts/prefix.md" },
