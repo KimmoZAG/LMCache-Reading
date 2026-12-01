@@ -17,7 +17,7 @@
 
 ## 跟踪查询和读写
 
-- [推进 A、B、C 的请求时序](concepts/mp.md#mp-trace){ data-lm-link="mp-trace" }。逐步观察 lookup、分配、移入 GPU 和写回。
+- [沿着 A 写完再推进 B](concepts/mp.md#mp-trace){ data-lm-link="mp-trace" }。依次看到 A 写入、B 查询和 GPU 回填。
 - [分配本地命中与外部回填](internals/connector.md#apc-coverage){ data-lm-link="apc-coverage" }。改变 GPU 已有与外部可读的范围。
 - [切换 inline、SHM 和 CUDA IPC](internals/transfer.md#transfer-path){ data-lm-link="transfer-path" }。逐段查看载荷走向和搬运方。
 - [操作 LRU 和两层缓存](labs/cache-lifecycle.md#lru-playground){ data-lm-link="lru-playground" }。写入、挤占、读取，看看哪一块先被驱逐。

@@ -36,7 +36,7 @@ B 查询时，服务端准备四块连续可读的前缀，scheduler 据此分�
 
 这里的 STORE 和 RETRIEVE 是数据方向。实验的 `engine_driven` inline 接口分别通过 prepare 和 commit 两阶段协调。scheduler 处理逻辑 token 范围，worker 读写实际张量，独立 MP 服务管理键、存储和传输状态。[Scheduler 入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1286) · [传输接口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/engine_driven_transfer.py#L534)
 
-### 推进 A、B、C 的请求时序 { #mp-trace }
+### 沿着 A 写完再推进 B { #mp-trace }
 
 <div class="lm-exercise" data-lm-module="mp-trace" role="region" aria-labelledby="mp-trace">
 <noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>

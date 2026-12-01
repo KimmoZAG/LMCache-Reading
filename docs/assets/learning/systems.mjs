@@ -4,43 +4,56 @@ import {
   selectControl, stats, status, stepper, strip,
 } from "./ui.mjs";
 
-const requestSteps = {
-  cold: [
-    ["调度器接收 A", "输入 1032 个 token。A 的前缀首次出现。", 0, 0],
-    ["LOOKUP", "LMCache 找不到可用的前缀。", 0, 0],
-    ["Worker 完成 prefill", "模型为全部输入位置计算 KV。", 0, 0],
-    ["提交四个整块", "GPU 上的完整块正在写回。", 0, 0],
-    ["L1 写入完成", "四个完整块发布到 CPU L1，下一条请求可以查询了。", 4, 0],
-  ],
-  hot: [
-    ["调度器接收 B", "前 1024 个 token 与 A 相同，最后 8 个不同。", 0, 0],
-    ["LOOKUP", "L1 的四块前缀连续可读，准备交给 worker。", 0, 0],
-    ["分配 GPU slots", "四个 LMCache chunk 对应 64 个 16-token block。", 0, 0],
-    ["Worker 回填 KV", "读回约 112 MiB 的 KV，加载完成后才推进请求。", 0, 4],
-    ["处理新尾巴", "只 prefill 新尾部的八个位置，再产生首个生成 token。", 0, 4],
-  ],
-  changed: [
-    ["调度器接收 C", "把 B 的第一个 token 改掉，其余位置一样。", 0, 0],
-    ["生成存储键", "第一块的链式哈希改变，后面的键也随之改变。", 0, 0],
-    ["LOOKUP", "可用连续前缀为零。", 0, 0],
-    ["Worker 重新计算", "全部输入位置需要 prefill。", 0, 0],
-    ["发布新 KV", "新前缀的四个完整块写入 L1。", 4, 0],
-  ],
-};
+export const mpRequestSteps = [
+  {
+    stage: "A · LOOKUP 未命中",
+    detail: "没有已发布的前缀对象。A 的 1032 个位置进入 prefill。",
+    written: 0, matched: null, loaded: 0,
+  },
+  {
+    stage: "A · Prefill",
+    detail: "GPU 计算全部输入，前 1024 个位置组成四个完整 chunk。",
+    written: 0, matched: null, loaded: 0,
+  },
+  {
+    stage: "A · STORE 在途",
+    detail: "Worker 收集完整 chunk 并提交写回。A 的生成结果可以先返回。",
+    written: 0, matched: null, loaded: 0,
+  },
+  {
+    stage: "A · STORE 完成",
+    detail: "K0 至 K3 写入 CPU L1。探针观察到写入增加四块后才提交 B。",
+    written: 4, matched: null, loaded: 0,
+  },
+  {
+    stage: "B · LOOKUP 命中",
+    detail: "B 的 1024-token 连续前缀可读。Scheduler 据此分配 64 个 16-token GPU block。",
+    written: 4, matched: 1024, loaded: 0,
+  },
+  {
+    stage: "B · RETRIEVE 完成",
+    detail: "Worker 将四个 chunk 的约 112 MiB KV 回填到新分配的 GPU block。",
+    written: 4, matched: 1024, loaded: 4,
+  },
+  {
+    stage: "B · 计算尾部",
+    detail: "复用已回填的前缀，为新尾部的八个位置做 prefill，然后采样首个生成 token。",
+    written: 4, matched: 1024, loaded: 4,
+  },
+];
 
 function mpTrace(root, complete) {
-  const request = selectControl("跟踪哪条请求", [["cold", "A · 第一次计算"], ["hot", "B · 复用 A 的前缀"], ["changed", "C · 改首 token"]], "hot");
   const view = element("div", "", "lm-stage");
   const explanation = status();
-  const navigation = stepper(() => requestSteps[request.input.value], ([stage, details, writes, loads]) => {
+  const navigation = stepper(() => mpRequestSteps, ({ stage, detail, written, matched, loaded }) => {
+    const available = matched === null ? "待查询" : `${matched} tokens`;
     view.replaceChildren(
       element("strong", stage),
-      stats(["本请求 L1 写入", writes], ["本请求加载", loads]),
+      stats(["A 已写入（块）", written], ["B LOOKUP 可读", available], ["B 已回填（块）", loaded]),
     );
-    explanation.textContent = details;
+    explanation.textContent = detail;
   }, complete);
-  onInput([request], navigation.reset);
-  root.append(controls(request), view, navigation.view, explanation);
+  root.append(view, navigation.view, explanation);
   navigation.reset();
 }
 

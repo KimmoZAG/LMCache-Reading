@@ -8,7 +8,7 @@ import {
   benchmarkRows, cacheEconomics, chunkCoverage, commonPrefix, differentKeyFields, kvBytesPerToken,
   median, parseTokenIds, promotePrefix, reorderedDocuments, scheduleRequests, TeachingCache,
 } from "../docs/assets/learning/models.mjs";
-import { systems } from "../docs/assets/learning/systems.mjs";
+import { mpRequestSteps, systems } from "../docs/assets/learning/systems.mjs";
 
 test("every registered exercise has a linked section and a unique catalog entry", () => {
   const modules = { ...foundations, ...systems, ...evaluation };
@@ -89,4 +89,20 @@ test("swapping document order preserves candidate fragments and shrinks the true
   assert.deepEqual(reorderedDocuments(original, ["D2", "D1", "D3"], { D1: 256, D2: 512, D3: 256 }, 256), {
     count: 0, prefixTokens: 256, candidateTokens: 1024,
   });
+});
+
+
+test("the MP exercise publishes A before B looks up, then retrieves before B computes", () => {
+  assert.deepEqual(mpRequestSteps.map(({ written, matched, loaded }) => [written, matched, loaded]), [
+    [0, null, 0],
+    [0, null, 0],
+    [0, null, 0],
+    [4, null, 0],
+    [4, 1024, 0],
+    [4, 1024, 4],
+    [4, 1024, 4],
+  ]);
+  assert.match(mpRequestSteps[3].stage, /STORE/u);
+  assert.match(mpRequestSteps[4].stage, /LOOKUP/u);
+  assert.match(mpRequestSteps[5].stage, /RETRIEVE/u);
 });
