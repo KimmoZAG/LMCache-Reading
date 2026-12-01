@@ -14,7 +14,20 @@
 | [`update_state_after_alloc`](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1507) | 已分配 blocks、外部 token 数 | 记录 GPU 目标 blocks。异步加载可能由多次 scheduler step 完成 |
 | [`build_connector_meta`](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1601) | 本轮分配与请求 tracker | 把待 retrieve / store 的范围与 block 元数据交给 worker |
 
-APC 开启时，调度代码可把查询起点推进到本地已覆盖、满足对齐的边界。以一段 1024-token 前缀已有 512 token 在 GPU 上为例，开启 APC 后仍可能需要外部补齐剩余 512 token，具体按可用块与对齐取范围。实验用 APC 关闭，将 `num_computed_tokens` 的起始影响降至最小。[APC 覆盖与查询起点](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1355)
+## 把范围、实际新增 token 和目标页分开记 { #range-to-blocks }
+
+B 的 LOOKUP 最终返回位置 1024。对于课程实测，APC 关闭，所以回填目标覆盖 `[0,1024)`，对应 64 个引擎 block。假设 scheduler 给逻辑上相连的前三页分配 ID `41, 12, 77`，worker 依请求顺序把第 0 至 15、16 至 31、32 至 47 个位置落到这三页。换一个请求或进程时，页号会变，块的内容身份仍由模型和前缀决定。[分配到 tracker](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1507) · [生成加载元数据与跳过范围](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_metadata.py#L448)
+
+打开 APC 后，用下表判断同一段前缀的**新增**回填量。假设本地页仍有效、外部候选从查询起点到 1024 都可读。
+
+| 本地已计算 | 对齐后的查询起点 | 服务器报告的前缀端点 | 新增外部 token |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 1024 | 1024 |
+| 512 | 512 | 1024 | 512 |
+| 528 | 512 | 1024 | 496 |
+
+最后一行展示两种粒度。GPU 用 16-token 页，外部用 256-token chunk，查询从 512 对齐开始。读取从 512 起的两个 chunk 后，回填元数据用 `skip_first_n_tokens` 跳过已在 GPU 的 16 个位置，新增覆盖 `[528,1024)`。调度按仍需加载的 token 推进，传输按 chunk 划分。互动采用整块对齐输入，便于先观察前两行。[LOOKUP 起点与 APC 对齐](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1355) · [新增量计算](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1446) · [回填跳过已计算位置](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/transfer_context/worker_transfer.py#L1220)
+
 
 ### 分配本地命中与外部回填 { #apc-coverage }
 
