@@ -31,4 +31,10 @@ A 返回首个生成 token 时，保存链路可能还在异步提交中。在�
 
 L1 写完成之后，可配置的 L2 写回沿另一条异步路径进行。要测跨 LMCache 服务恢复，另外核对后端提交与恢复情况。课程主实验采用 RAM L1，B 在同一 MP 进程仍持有四块时查询。[StoreController](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/distributed/storage_controllers/store_controller.py#L573)
 
+### 推进写入计数与读取时序 { #counter-trace }
+
+<div class="lm-exercise" data-lm-module="counter-trace" role="region" aria-labelledby="counter-trace">
+<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+</div>
+
 A 的四块一旦可读，B 用 LOOKUP 准备这段前缀，再由 [RETRIEVE 回填 GPU](retrieve.md)。

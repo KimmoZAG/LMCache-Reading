@@ -22,7 +22,7 @@
 - [切换 inline、SHM 和 CUDA IPC](internals/transfer.md#transfer-path){ data-lm-link="transfer-path" }。逐段查看载荷走向和搬运方。
 - [操作 LRU 和两层缓存](labs/cache-lifecycle.md#lru-playground){ data-lm-link="lru-playground" }。写入、挤占、读取，看看哪一块先被驱逐。
 - [预测重启后的读回](labs/vllm-mp.md#restart-quiz){ data-lm-link="restart-quiz" }。判断更换引擎、服务重启与 L2 恢复时会命中几块。
-- [推进写入计数与读取时序](concepts/measurement.md#counter-trace){ data-lm-link="counter-trace" }。切换 B 的提交时机，验证 A 写完前后的区别。
+- [推进写入计数与读取时序](internals/store.md#counter-trace){ data-lm-link="counter-trace" }。切换 B 的提交时机，验证 A 写完前后的区别。
 
 ## 性能与故障诊断
 

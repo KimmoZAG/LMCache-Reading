@@ -15,9 +15,7 @@
 
 ### 推进写入计数与读取时序 { #counter-trace }
 
-<div class="lm-exercise" data-lm-module="counter-trace" role="region" aria-labelledby="counter-trace">
-<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
-</div>
+在写入章节用同一组 A、B 切换提交时机，核对写完成前后的计数。[练习 · 写入计数与读取时序](../internals/store.md#counter-trace)
 
 ## 用同一套定义读分母
 
