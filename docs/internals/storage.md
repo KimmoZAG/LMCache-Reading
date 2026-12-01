@@ -18,6 +18,20 @@ MP 也有其他 L1 介质配置。这里说的 CPU L1 是仓库实测的配置�
 2. 写入完成并发布，L1 读请求可以查到该对象，L1 counter 相应增加。
 3. 若配置了 L2，StoreController 按策略异步提交写入。L2 写成功后，该副本才可用于后续恢复对照。[L1 预留与提交](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/distributed/storage_manager.py#L287) · [StoreController](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/distributed/storage_controllers/store_controller.py#L573)
 
+## 同一个 K0 在 L1 里经过的状态 { #l1-object-state }
+
+把 `K0` 当成单个对象来跟踪。STORE 要取得可写空间，LOOKUP 为后续读取保留它，RETRIEVE 按传输路径释放读预留。淘汰控制器再按策略处理具备释放条件的对象。
+
+| 状态 | 这一刻由谁推进 | 对紧随其后的 B 有什么影响 |
+| --- | --- | --- |
+| 写预留 | STORE 选取位置、保留缓冲 | 等待写成后再作为可读对象使用 |
+| 写完成 | 存储管理器完成写入 | B 的 LOOKUP 可以命中 K0 |
+| 读预留 | LOOKUP / 预取取得可读取对象 | 后续 RETRIEVE 有对应的对象和持有者 |
+| 释放 | Inline 拿到独立副本后释放，SHM 按 commit 释放 | 根据策略成为可淘汰候选，仍在驻留时可被下一条请求命中 |
+| 淘汰后 | L1 释放空间 | 需要能访问的 L2 副本补回 K0，连续前缀才能恢复 |
+
+成功的 L2 预取也会占用 L1。有的路径在写入预取数据后直接保留给读者，避免写完成到开始读之间的竞争。L2 后端是否保存可恢复索引、预取数据读完后是否留驻，取决于各自的适配器和策略。[写预留](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/distributed/l1_manager/base.py#L474) · [写完成并转给读者](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/distributed/l1_manager/base.py#L665) · [L2 预取策略](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/docs/source/mp/l2_storage/index.rst)
+
 ## 缺一块时会发生什么
 
 假设 A 的四块为 `K0 K1 K2 K3`。下一条请求 lookup 时，L1 里还有 `K1 K2 K3`。
