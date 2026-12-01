@@ -13,7 +13,7 @@
 
 `lmcache_driven` 时，LMCache server 通过注册的缓冲区和平台 IPC 机制调度数据搬运。在 CUDA 路径里，worker 上的 CUDA KV 注册与事件交接需要两端满足对应 IPC 条件。同一资源的生命周期延伸到传输真正完成。配置参考列出了容器 IPC namespace 隔离时所需的选项与适配条件。[Server-driven 实现](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/lmcache_driven_transfer.py#L462) · [部署参考](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/docs/source/mp/deployment.rst#L335)
 
-## 把 inline 写入拆开观察
+## 追踪 STORE 的字节流
 
 ```mermaid
 flowchart LR
@@ -27,9 +27,18 @@ flowchart LR
 2. **Gather** 从非连续 GPU blocks 收集每个完整 LMCache chunk，写入 CPU staging。异步实现使用 copy stream 与事件等待。
 3. **Commit store** 将消息交到服务端，服务端确定存储对象与可写空间，完成后才有 L1 写入事件。[写入 prepare/commit](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/engine_driven_transfer.py#L534) · [异步 gather](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/transfer_context/async_engine_driven.py#L252)
 
-## 把 inline 读取拆开观察
+## 追踪 RETRIEVE 的数据与缓冲区
 
-在 lookup 确定前缀可用后，`prepare_retrieve` 准备预取结果，inline 返回编码后的张量。worker 解封数据后将 chunk scatter 到调度器分配的 GPU blocks，完成传输的提交和请求推进依赖对应的事件。SHM 路径会交换 slots 并在提交读取时释放读锁。跟代码时可在 `prepare_retrieve`、worker scatter、`commit_retrieve` 旁分别记下时间点。[服务端读取](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/engine_driven_transfer.py#L651) · [Worker 读取](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/transfer_context/worker_transfer.py#L1183)
+B 的 LOOKUP 已取得四块准备好的 CPU L1 数据，比较传输方式时保持这个输入和 112 MiB 的裸 KV 载荷固定。下一步是把数据移到 B 分配的 GPU block。
+
+| 同一阶段 | Inline | SHM |
+| --- | --- | --- |
+| 服务端准备回复 | 复制出独立 CPU 张量，编码进响应 | 返回包含 offset、字节数和形状的共享内存描述 |
+| 发送数据或位置 | 消息传输 KV 字节，worker 解码取得缓冲 | 消息传输 slot 信息，worker 直接读取共享 CPU 区域 |
+| GPU 回填 | worker 按 block ID scatter 到 GPU | worker 同样 scatter，完成设备写入后提交 |
+| L1 读预留释放 | 在 prepare 中取得副本后释放 | 等待 commit，确保 worker 读取共享位置期间数据仍在 |
+
+固定 tag 的 CUDA server-driven 路径改由 LMCache 驱动 GPU 搬运。worker 注册 GPU 布局与句柄，服务端用相应的传输机制和完成事件协调。各模式的可用性取决于 GPU、平台 IPC 能力和进程布局。[Inline 复制与释放](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/server_transfer.py#L378) · [SHM 描述与释放](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/server_transfer.py#L609) · [Worker 回填和同步](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/transfer_context/worker_transfer.py#L1183)
 
 ### 切换 inline、SHM 和 CUDA IPC { #transfer-path }
 
