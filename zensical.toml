@@ -1,0 +1,54 @@
+[project]
+site_name = "LMCache Reading"
+site_description = "理解 LMCache 的前缀复用、缓存传输和跨进程读回。"
+site_url = "https://kimmozag.github.io/LMCache-Reading/"
+repo_url = "https://github.com/KimmoZAG/LMCache-Reading"
+repo_name = "KimmoZAG/LMCache-Reading"
+edit_uri = "edit/main/docs/"
+nav = [
+  { "首页" = "index.md" },
+  { "工作原理" = [
+    { "前缀、分块与缓存键" = "concepts/prefix.md" },
+    { "请求与缓存层" = "concepts/mp.md" },
+    { "指标、性能与延伸阅读" = "concepts/measurement.md" },
+  ] },
+  { "动手实验" = [
+    { "前缀命中与首块淘汰" = "labs/prefix-cache.md" },
+    { "vLLM 与 LMCache MP" = "labs/vllm-mp.md" },
+  ] },
+]
+
+[project.theme]
+language = "zh"
+font = false
+features = [
+  "navigation.sections",
+  "navigation.footer",
+  "navigation.top",
+  "toc.follow",
+  "content.code.copy",
+  "content.action.edit",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "indigo"
+accent = "indigo"
+toggle.icon = "material/weather-night"
+toggle.name = "切换到深色模式"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "indigo"
+accent = "cyan"
+toggle.icon = "material/weather-sunny"
+toggle.name = "切换到浅色模式"
+
+[project.markdown_extensions]
+attr_list = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]

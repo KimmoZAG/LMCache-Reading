@@ -174,7 +174,7 @@ def main() -> None:
     if not math.isfinite(args.settle_seconds) or args.settle_seconds < 0:
         parser.error("--settle-seconds must be finite and nonnegative")
     if not (args.model_dir / "config.json").is_file():
-        parser.error("Download the Qwen3-0.6B config.json as described in labs/vllm-mp.md.")
+        parser.error("Download the Qwen3-0.6B config.json as described in docs/labs/vllm-mp.md.")
     try:
         run(args)
     except (URLError, TimeoutError, ValueError) as error:

@@ -1,4 +1,6 @@
 .venv/
+.venv-docs/
 .cache/
+site/
 __pycache__/
 *.log
