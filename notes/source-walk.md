@@ -1,7 +1,7 @@
-# LMCache 源码路线
+# LMCache 源码导读
 
-13 个要点现在分三页阅读。
+按请求、回填和写回三个阶段跟 17 个固定版本的源码点位。[源码阅读地图](https://kimmozag.github.io/LMCache-Reading/internals/source-map/)
 
-- [前缀、分块与缓存键](../docs/concepts/prefix.md)
-- [请求与缓存层](../docs/concepts/mp.md)
-- [指标、性能与延伸阅读](../docs/concepts/measurement.md)
+- [前缀、分块与链式哈希](https://kimmozag.github.io/LMCache-Reading/concepts/prefix/)
+- [一次请求穿过 LMCache MP](https://kimmozag.github.io/LMCache-Reading/concepts/mp/)
+- [指标与延迟成本](https://kimmozag.github.io/LMCache-Reading/concepts/measurement/)

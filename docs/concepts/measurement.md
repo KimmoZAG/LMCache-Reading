@@ -1,19 +1,47 @@
-# 指标、性能与延伸阅读
+# 指标与延迟成本
 
-对照实验输出，先估算 KV 大小，再根据写入和加载计数解释命中，最后看请求耗时。[实验步骤和数据](../labs/vllm-mp.md)
+一份结果回答三件事。匹配到多少 token？真正回填了多少 chunk？这次读取是否比重新计算便宜？对 A/B 实验分别收集三类证据，避免仅凭某一个数字判断。
 
-## 10. 按 KV 形状估算每次传输的数据量 { #kv-size }
+## 从事件看一次请求走到了哪里
 
-对于本实验的全注意力模型，单 token 的 KV 约为 `2 × 层数 × KV 头数 × head_dim × 每元素字节数`。Qwen3-0.6B 使用 FP16 时得到 `2 × 28 × 8 × 128 × 2 = 114688` 字节，即 112 KiB。一个 256-token chunk 约 28 MiB，B 命中的四块约 112 MiB。512 MiB 按原始张量大小粗算能放 18 个整块，实际可用量还受分配和淘汰策略影响。[Qwen3-0.6B 配置](https://huggingface.co/Qwen/Qwen3-0.6B/blob/c1899de289a04d12100db370d81485cdf75e47ca/config.json)
+| 观测点 | 可以确认 | 下一个需要确认的环节 |
+| --- | --- | --- |
+| Lookup 返回可用前缀 | 服务端有这段可读范围或已为它准备好读任务 | worker 是否拿到对应 GPU slots 并完成加载 |
+| L1 写入完成 | 对象已经写进 L1，适合发依赖这份数据的下一条请求 | 需要跨 LMCache 重启时，还要查 L2 写入与恢复 |
+| 外部读回结束事件 | MP server 为 worker 报告的读取块数 | 结合请求成功、worker 状态与块大小核对实际复用 |
+| 请求计时结束 | 当前计时定义覆盖的延迟 | 拆分排队、传输和剩余 prefill，定位差值来源 |
 
-## 11. 用完成事件判断一次读写
+固定版本的实验探针采集 `lmcache_mp_l1_write_chunks_total` 与 `lmcache_mp_num_chunks_loaded_total` 的请求前后差值。前者订阅 L1 写完成事件，后者由服务端的 `MP_RETRIEVE_END` 统计交给 worker 的块数。把这两个计数与同一条请求的成功生成一起检查，能确认实验观测到的传输行为。多个请求共用实例时，用时间窗、标签或请求日志归因。[L1 counter](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/l1.py#L64) · [Engine counter](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/engine.py#L52)
 
-生成返回后，异步写回仍可能在途中。先观察 `lmcache_mp_l1_write_chunks_total` 增加，再发下一条请求。Lookup 的命中表示前缀查询结果，`lmcache_mp_num_chunks_loaded_total` 则来自 worker 加载完成事件。探针在每次请求前后取差值，等到预期计数再继续。这样可以复现「A 写 4、B 读 4」的时序。[L1 写入指标](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/l1.py#L64) · [加载完成指标](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/engine.py#L52)
+## 用同一套定义读分母
 
-## 12. 命中节省计算，也会消耗传输时间
+- **请求命中率**可定义为至少加载一个外部 chunk 的请求数 / 全部请求数。它把加载一块与加载八块都记为一次。
+- **外部复用 token 占比**可定义为外部有效回填 token / 输入 token。单 worker 情况可用已加载的完整块近似。多 rank、多 KV 组的对象数与逻辑 token 数要分别取分母。
+- **GPU APC 与 LMCache 复用**分别记来源。APC 已覆盖的 token 不需要再从外部读回，此时较低的外部读数可能意味着本地层更有效。
 
-在线服务的 TTFT 从发出请求计到首个生成 token。这里记录离线 `generate` 产生一个 token 的耗时，同时观察实际加载块数。已有的 WSL2 单轮对照中，B 加载了 112 MiB 左右的 KV，消息传输路径的请求耗时约 1.40 秒，纯 vLLM 对同一输入约 65 毫秒。换共同前缀长度，保持输入、模型参数和预热一致，再看多轮中位数，就能观察计算与传输的关系。[对照数据与测量方法](../labs/vllm-mp.md#timings) · [LMCache Benchmarking](https://docs.lmcache.ai/getting_started/benchmarking.html)
+例子里 B 有 `1024 / 1032 ≈ 99.2%` 的输入 token 来自外部前缀。若四条请求分别加载 0、4、0、4 块，请求命中率是 50%。计算指标时要明确是否把重启样本也计入这四条。
 
-## 13. P/D 分离和 CacheBlend 复用不同的工作
+## 先估算要搬多少数据 { #kv-size }
 
-P/D 分离让 prefill 节点把算出的 KV 交给 decode 节点继续生成。CacheBlend 面向多个可重复的文本片段，尝试复用片段的 KV，并选择一部分 token 重新计算以处理上下文变化。理解前缀键和 KV 传输后，可以沿这两条路径读项目的后续设计。[P/D 分离](https://docs.lmcache.ai/mp/disaggregated_prefill.html) · [CacheBlend](https://docs.lmcache.ai/kv_cache_optimizations/cacheblend.html) · [LMCache 论文](https://arxiv.org/abs/2510.09665)
+实验模型每个 token 对应约 112 KiB 的 KV 张量。把加载 token 数乘以单 token 字节数，四个 256-token chunk 是 112 MiB。用同一单位换算设备、主机和存储路径的有效速率。[完整计算过程](capacity.md#kv-size)
+
+## 用关键路径估算何时值得读回
+
+```text
+T_重算 ≈ T_排队 + T_完整_prefill + T_首_token输出
+T_复用 ≈ T_排队 + T_lookup + T_有效读回 + T_剩余_prefill + T_首_token输出
+```
+
+在同等排队和输出条件下，`节省的 prefill 时间 > lookup + 有效读回` 才会降低首 token 延迟。有效读回包括发生在关键路径上的存储等待、传输、格式转换和同步。当部分搬运或写回和计算重叠时，应按时间线量关键路径。并发下还要计入缓存带宽竞争、L1 分配与尾延迟。[LMCache 技术报告的数据移动与流水线](https://arxiv.org/abs/2510.09665v2)
+
+若有效读取速度为 4 GiB/s，112 MiB 的载荷搬运估算约 27 ms。再加 5 ms 固定开销就是约 32 ms。一次能省 20 ms prefill 的命中仍可能变慢，能省 150 ms 的请求则有更多收益余量。用同一套估算对照自己的实测数据。[性能实验](../labs/benchmark.md)
+
+## 区分在线与离线测量
+
+在线流式请求的 **TTFT** 从客户端发起请求计到首个生成 token，通常会覆盖网络、队列和引擎阶段。**ITL** 记录相邻输出 token 的间隔，常用 **TPOT** 汇总单 token 生成耗时。**端到端延迟**覆盖整个请求。看吞吐时要同时关注请求/s、token/s 和满足延迟目标的有效吞吐。[vLLM Serving Benchmark 参数与指标](https://docs.vllm.ai/en/stable/cli/bench/serve/)
+
+本仓库探针在同一进程中计 `LLM.generate()` 的一次单 token 调用。它能做受控的路径对照。线上 TTFT 需要从真实客户端的流式请求单独采集。查看 [实测记录](../evaluation/results.md) 的调用计时与 [故障定位](../evaluation/troubleshooting.md)。
+
+## 下一步读什么
+
+看 [P/D 分离](../advanced/disaggregation.md)，比较设备间交接与跨请求复用的耗时边界。看 [CacheBlend](../advanced/cacheblend.md)，理解切换文档顺序后如何评估复用和生成质量。

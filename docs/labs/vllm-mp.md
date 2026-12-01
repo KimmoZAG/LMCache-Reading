@@ -1,35 +1,40 @@
-# vLLM 与 LMCache MP
+# 实验 3 · 用真实 vLLM 验证跨进程命中
 
-实验使用单卡、单 worker 和 CPU 内存缓存。运行环境为 Linux x86-64 或 WSL2，使用支持 CUDA 13.0 的 NVIDIA 驱动和 Python 3.12。在 WSL2 中可以先用 `nvidia-smi` 检查显卡是否可见。探针在 Python 进程内调用 vLLM 的 `LLM.generate`，直接传入 token ID。vLLM 从 Qwen3-0.6B 的配置初始化随机权重，省去权重和 tokenizer 下载。[LMCache 安装与兼容性文档](https://docs.lmcache.ai/getting_started/compatibility.html) · [vLLM 离线推理](https://docs.vllm.ai/en/latest/serving/offline_inference/)
+**目标**是用指标验证 A 写、B 读、C 因首 token 变化而重新计算，并分别更换 vLLM 和 LMCache 进程。探针使用真实 CUDA 推理与随机权重，直接传入 token ID。常规 B 请求有 1024 个共享前缀 token 和 8 个不同的尾部 token。[探针源码](https://github.com/KimmoZAG/LMCache-Reading/blob/main/labs/probe.py)
 
-## 1. 准备环境
+## 1. 准备运行环境
 
-在 Bash 中打开仓库目录。首次安装会下载数 GB 的 CUDA 依赖。这里固定 LMCache 和 vLLM 版本，使两包共用 PyTorch 2.14.0，并满足它们的 OpenTelemetry 依赖。[LMCache 0.5.7.post1 发布说明](https://blog.lmcache.ai/en/2026/11/18/lmcache-v0-5-7-post1-release/) · [vLLM 0.33.0](https://pypi.org/project/vllm/0.33.0/)
+使用 Linux x86-64 或 WSL2 Bash、Python 3.12、可运行 CUDA 13.0 的 NVIDIA 驱动和 `uv`。仓库实测卡为 RTX 4060 8 GiB。安装依赖可能下载数 GB，运行前预留相应磁盘空间及 GPU 显存。没有 GPU 时可以先完成 [实验 1](prefix-cache.md) 和 [实验 2](cache-lifecycle.md)。[版本表](../start/versions.md) · [uv 安装](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```bash
+nvidia-smi
 uv venv --python 3.12
 source .venv/bin/activate
 uv pip install 'lmcache==0.5.7.post1' 'vllm==0.33.0'
 
 mkdir -p .cache/qwen3-0.6b
 curl --fail --location --retry 2 \
-  https://modelscope.cn/models/Qwen/Qwen3-0.6B/resolve/master/config.json \
+  https://huggingface.co/Qwen/Qwen3-0.6B/resolve/c1899de289a04d12100db370d81485cdf75e47ca/config.json \
   --output .cache/qwen3-0.6b/config.json
+python -m json.tool .cache/qwen3-0.6b/config.json
+python -c 'import torch; print(torch.__version__, torch.cuda.is_available())'
 ```
 
-## 2. 运行基线
+若 WSL 里 `nvidia-smi` 命令没加入 PATH，可运行 `/usr/lib/wsl/lib/nvidia-smi`。CUDA 检查应输出 `True`。模型只需固定版本的 `config.json`，探针用 dummy 权重与已构造的 token，实际张量大小由模型结构和 FP16 决定。[模型配置](https://huggingface.co/Qwen/Qwen3-0.6B/blob/c1899de289a04d12100db370d81485cdf75e47ca/config.json)
 
-在已激活虚拟环境的终端运行纯 vLLM 基线。探针在两组实验中都关闭 vLLM 自带的前缀缓存，并固定 GPU KV 缓存容量为 512 MiB。
+## 2. 建立纯 vLLM 基线
+
+在终端 A 的仓库根目录、已激活的环境中执行。该组会运行 warmup、cold、shared prefix、changed first token。两组的 APC 都关闭，GPU KV cache 均固定 512 MiB。每条测量请求只生成一个 token。
 
 ```bash
 python labs/probe.py --seed 42
 ```
 
-vLLM 可能打印 `Chat template warmup failed`。探针用原始 token ID 完成自己的预热，以最后的请求表格和退出状态核对结果。
+结果的 `L1 writes` 与 `worker loads` 列在基线中用 `-` 表示，延迟单位为毫秒。启动时可能出现 `Chat template warmup failed`。探针会直接用原始 token ID 完成自己的预热，以退出码和最后的三行表格判断是否运行完成。
 
-## 3. 接入 LMCache
+## 3. 启动独立 LMCache
 
-基线退出后，打开另一个终端启动 LMCache，给 CPU 缓存分配 512 MiB。实验选用 `engine_driven` 模式，由 vLLM worker 搬运 KV，再通过本机 ZMQ 连接同 LMCache 交换数据。端口 5555 承载这些消息，HTTP 端口 8080 提供健康检查和指标。[LMCache 传输配置](https://docs.lmcache.ai/mp/configuration.html)
+在终端 B 同一目录启动实验专用的 LMCache 服务，保持前台运行以查看日志。配置使用 CPU L1，容量 0.5 GiB，256-token chunk，LRU，以及 `engine_driven` 的 inline 路径。
 
 ```bash
 source .venv/bin/activate
@@ -39,45 +44,56 @@ LMCACHE_TRACK_USAGE=false lmcache server \
   --supported-transfer-mode engine_driven
 ```
 
-等新启动的 LMCache 就绪，回到原来的终端重跑同一组输入。`--lmcache` 加载 MP connector 并读取 Prometheus 计数。基线与接入组都先用独立前缀预热。
+5555 是探针连接的 ZMQ 端口，8080 提供健康状态和 Prometheus 指标。两个地址都绑定回环。探针固定这些端口和 chunk 大小，运行时用这组配置。回到终端 A，确认就绪再执行接入组。
 
 ```bash
-python labs/probe.py --seed 42 --lmcache
+curl --fail --silent --show-error http://127.0.0.1:8080/healthcheck
+python labs/probe.py --seed 42 --lmcache --wait-timeout 60
 ```
 
-## 4. 从新的 vLLM 进程读回 { #restart }
+### 核对 A、B、C 的计数 { #expected-counters }
 
-等上一条 Python 命令成功退出，保持 LMCache 服务运行。用相同的模型目录、seed 和共同前缀长度开启新的 Python 进程。
-
-```bash
-python labs/probe.py --seed 42 --lmcache --expect-resident
-```
-
-这个模式发出一条有共同前缀、末尾再次变化的请求。第一条请求就应有 `L1 writes = 0`、`worker loads = 4`。在 WSL2 和 RTX 4060 上，两个独立的 Python 进程验证了这个结果，服务端也为后一个进程记录了 `Retrieved 1024 tokens`。
-
-## 5. 读懂指标
-
-| 探针请求 | 输入与状态 | 预期 L1 写入 | 预期 worker 加载 |
+| 探针行 | 构造办法 | 每请求新增 L1 写入 | 每请求新增加载 |
 | --- | --- | ---: | ---: |
-| `cold` | 1024 个前缀 token + 8 个尾部 token | 4 | 0 |
-| `shared prefix` | 前缀相同，换掉末尾 8 个 token | 0 | 4 |
-| `changed first token` | 在上一条基础上换掉第一个 token | 4 | 0 |
-| `resident prefix` | 新的 vLLM 进程读取相同前缀 | 0 | 4 |
+| A · `cold` | 新的 1024-token 前缀加 8-token 尾巴 | 4 | 0 |
+| B · `shared prefix` | A 的前缀，换 8-token 尾巴 | 0 | 4 |
+| C · `changed first token` | B 的首个 token 改成不同 ID | 4 | 0 |
 
-在实验专用实例上运行探针，使指标差值对应当前请求。探针在每次调用前读出 `lmcache_mp_l1_write_chunks_total` 和 `lmcache_mp_num_chunks_loaded_total`，生成返回后轮询，直到读写差值符合预期才发下一条请求。L1 写入指标在写完后增加。worker 加载指标在读回完成后增加。冷请求写完和第二条开始查询之间有了可观察的先后关系。[LMCache 指标说明](https://docs.lmcache.ai/mp/observability/metrics.html)
+探针每次调用前记录 8080 的两个 counters。生成返回后轮询到预期增量再继续，这样 A 写完四个块才会发 B。也可在终端直接看当前总量。没有发生过相应事件时，该指标序列可能尚未出现。[指标定义](../concepts/measurement.md)
 
-### 一轮延迟对照 { #timings }
+```bash
+curl --fail --silent --show-error http://127.0.0.1:8080/metrics \
+  | grep -E '^lmcache_mp_(l1_write_chunks|num_chunks_loaded)_total'
+```
 
-在 WSL2 和 RTX 4060 上以 `--seed 42` 运行。耗时从 Python 调用 `generate` 到单个生成 token 返回，包含调度、查询、传输和计算。指标轮询发生在计时之后。共享前缀请求加载了四块，约 112 MiB。服务端的整段读取阶段耗时约 1.21 秒。[KV 大小的估算](../concepts/measurement.md#kv-size)
+## 4. 分别验证两种重启 { #restart }
 
-| 请求 | 纯 vLLM 耗时（ms） | vLLM + LMCache 耗时（ms） | 实际加载块数 |
-| --- | ---: | ---: | ---: |
-| 冷请求 | 68.0 | 99.3 | 0 |
-| 共享前缀 | 65.3 | 1398.3 | 4 |
-| 改首个 token | 58.3 | 66.0 | 0 |
+**先只更换 vLLM 进程。** 等步骤 3 的 Python 退出，终端 B 的 LMCache 继续运行。保持模型路径、seed、前缀长度与 chunk 配置一致，在终端 A 执行下方命令。
 
-### 继续实验
+```bash
+python labs/probe.py --seed 42 --lmcache --expect-resident --wait-timeout 60
+```
 
-- 对照纯 vLLM 和 LMCache 时，两次用同一 seed。保留同一个 LMCache 服务再做一轮冷请求实验时，换个 seed 或采用脚本随机生成并打印的 seed。
-- 如果探针报告未等到足够的读写，先检查 LMCache 日志中的提交和加载。写入较慢时，可以增加 `--wait-timeout`。重跑冷请求时用新的 seed，避免把前一次写入的块当成新的写入。
-- 将 `--prefix-tokens` 设为 1000、1024、2048。预期共享前缀加载 3、4、8 块。先核对加载数，再用多轮的单 token 请求耗时比较不同长度。
+这个模式启动新的 vLLM 进程，只发一条新的尾部请求，预期 `resident prefix` 为 **写 0 / 读 4**。LMCache 日志可见对应的 `Retrieved 1024 tokens`。当前引擎没有 warmup A，初始 GPU 缓存里没有这段前缀，读回来自仍在运行的 CPU L1。
+
+**再重启实验专用的 LMCache。** 等终端 A 的探针退出，在终端 B 按 Ctrl+C 停止自己的实验进程，重新执行步骤 3 的 server 命令。确认健康后在终端 A 执行下方命令。
+
+```bash
+curl --fail --silent --show-error http://127.0.0.1:8080/healthcheck
+python labs/probe.py --seed 42 --lmcache --wait-timeout 60
+```
+
+这次 `cold` 应重新 **写 4 / 读 0**，紧接着的 `shared prefix` 应恢复 **写 0 / 读 4**。两次重启合起来确认 L1 数据由独立 LMCache 进程持有。[实测输出与证据](../evaluation/results.md)
+
+## 5. 读时间，用负对照检查实验 { #timings }
+
+从 `generate` 调用到首个 token 返回的耗时涵盖单次请求的调度、查找、读回与计算。counter 轮询发生在计时结束以后。即使 B 读回四块，也要用纯 vLLM 的同一输入作基线。在仓库实测的 inline 路径，读回 112 MiB 使 B 比纯 vLLM 的重新 prefill 慢。[实测延迟](../evaluation/results.md#timings) · [字节计算](../concepts/capacity.md#kv-size)
+
+| 探针输出 | 先检查 |
+| --- | --- |
+| 期望写 4，观察到写 0 | 是否刚用同一 seed 写过，是否接到了运行中的旧 server |
+| 期望读 4，观察到读 0 | A 是否完成写入，是否改变模型目录、seed、chunk 或进程范围 |
+| 计数比预期大 | 8080 是否连到专用实例，是否另有请求写入 |
+| 延迟高但读写正确 | 看 `Retrieved` 日志与客户端计时，定位搬运开销 |
+
+下一步 [做分块边界与三轮对照](benchmark.md)。连接、显存和计数排查见 [故障定位](../evaluation/troubleshooting.md)。
