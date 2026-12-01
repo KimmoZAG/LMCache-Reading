@@ -28,6 +28,8 @@ jobs:
         run: node --test tests/learning.test.mjs
       - name: Build and validate the site
         run: zensical build --clean --strict
+      - name: Validate the linear course path
+        run: python -m unittest discover -s tests -p test_course.py -v
       - name: Upload Pages artifact
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
