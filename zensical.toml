@@ -9,32 +9,26 @@ extra_css = ["assets/learning/interactive.css"]
 extra_javascript = ["assets/learning/index.mjs"]
 nav = [
   { "首页" = "index.md" },
-  { "开始学习" = [
-    { "学习路线" = "start/roadmap.md" },
-    { "版本与适用范围" = "start/versions.md" },
-  ] },
-  { "互动练习" = "interactive.md" },
-  { "基础原理" = [
+  { "学习路线" = "start/roadmap.md" },
+  { "从输入到缓存块" = [
     { "一次推理里的 KV Cache" = "concepts/kv-cache.md" },
     { "前缀、分块与链式哈希" = "concepts/prefix.md" },
     { "缓存键与模型身份" = "concepts/cache-identity.md" },
     { "计算 KV 大小与缓存容量" = "concepts/capacity.md" },
+    { "实验 1 · 预测前缀命中" = "labs/prefix-cache.md" },
   ] },
-  { "架构与源码" = [
-    { "一次请求穿过 LMCache MP" = "concepts/mp.md" },
+  { "LMCache 主数据流" = [
+    { "A 写入与 B 读回总览" = "concepts/mp.md" },
     { "从调度器跟到 worker" = "internals/connector.md" },
     { "KV 传输路径" = "internals/transfer.md" },
     { "L1、L2 与缓存生命周期" = "internals/storage.md" },
     { "源码阅读地图" = "internals/source-map.md" },
   ] },
-  { "动手实验" = [
-    { "实验 1 · 预测前缀命中" = "labs/prefix-cache.md" },
+  { "实验、测量与诊断" = [
     { "实验 2 · LRU、缓存域和重启" = "labs/cache-lifecycle.md" },
+    { "指标与延迟成本" = "concepts/measurement.md" },
     { "实验 3 · vLLM 跨进程命中" = "labs/vllm-mp.md" },
     { "实验 4 · 边界和性能" = "labs/benchmark.md" },
-  ] },
-  { "测量与诊断" = [
-    { "指标与延迟成本" = "concepts/measurement.md" },
     { "实测记录" = "evaluation/results.md" },
     { "按请求阶段排查" = "evaluation/troubleshooting.md" },
     { "什么时候值得用 LMCache" = "evaluation/decision.md" },
@@ -44,15 +38,16 @@ nav = [
     { "CacheBlend 与非前缀片段" = "advanced/cacheblend.md" },
     { "综合项目 · 评估文档问答缓存" = "advanced/capstone.md" },
   ] },
+  { "附录" = [
+    { "版本与适用范围" = "start/versions.md" },
+    { "互动练习索引" = "interactive.md" },
+  ] },
 ]
 
 [project.theme]
 language = "zh"
 font = false
 features = [
-  "navigation.tabs",
-  "navigation.tabs.sticky",
-  "navigation.sections",
   "navigation.footer",
   "navigation.top",
   "toc.follow",
