@@ -31,7 +31,7 @@ B 查询时，服务端准备四块连续可读的前缀，scheduler 据此分�
 | 操作 | 发起侧 | 数据方向 | 交付给下一阶段 |
 | --- | --- | --- | --- |
 | **[LOOKUP](../internals/lookup.md)** | scheduler | 向 MP 发送 token、模型身份和查询范围 | 可用前缀的端点，必要时预取到 L1 并保留读取权 |
-| **STORE** | worker | KV 从 GPU 经传输路径写入 LMCache | L1 完成写入的对象可供后续请求查询 |
+| **[STORE](../internals/store.md)** | worker | KV 从 GPU 经传输路径写入 LMCache | L1 完成写入的对象可供后续请求查询 |
 | **RETRIEVE** | worker | 已准备的 KV 经传输路径回填 GPU | 指定 GPU block 可用于后续计算 |
 
 这里的 STORE 和 RETRIEVE 是数据方向。实验的 `engine_driven` inline 接口分别通过 prepare 和 commit 两阶段协调。scheduler 处理逻辑 token 范围，worker 读写实际张量，独立 MP 服务管理键、存储和传输状态。[Scheduler 入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1286) · [传输接口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/engine_driven_transfer.py#L534)
