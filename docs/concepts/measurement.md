@@ -1,17 +1,23 @@
 # 指标与延迟成本
 
-一份结果回答三件事。匹配到多少 token？真正回填了多少 chunk？这次读取是否比重新计算便宜？对 A/B 实验分别收集三类证据，避免仅凭某一个数字判断。
+沿 A 和 B 的主线记录三件事。A 的 STORE 在何时发布，B 的 LOOKUP 可用到哪里，B 的 RETRIEVE 完成了几块。核对路径以后再解释延迟。
 
-## 从事件看一次请求走到了哪里
+## 用同一个时间窗读 STORE、LOOKUP 和 RETRIEVE { #evidence-timeline }
 
-| 观测点 | 可以确认 | 下一个需要确认的环节 |
-| --- | --- | --- |
-| Lookup 返回可用前缀 | 服务端有这段可读范围或已为它准备好读任务 | worker 是否拿到对应 GPU slots 并完成加载 |
-| L1 写入完成 | 对象已经写进 L1，适合发依赖这份数据的下一条请求 | 需要跨 LMCache 重启时，还要查 L2 写入与恢复 |
-| 外部读回结束事件 | MP server 为 worker 报告的读取块数 | 结合请求成功、worker 状态与块大小核对实际复用 |
-| 请求计时结束 | 当前计时定义覆盖的延迟 | 拆分排队、传输和剩余 prefill，定位差值来源 |
+在实验的独立实例上，记录请求前后 `lmcache_mp_l1_write_chunks_total` 与 `lmcache_mp_num_chunks_loaded_total`。下表的总计用于演算，表示已有少量预热流量后的一个合法顺序。
 
-固定版本的实验探针采集 `lmcache_mp_l1_write_chunks_total` 与 `lmcache_mp_num_chunks_loaded_total` 的请求前后差值。前者订阅 L1 写完成事件，后者由服务端的 `MP_RETRIEVE_END` 统计交给 worker 的块数。把这两个计数与同一条请求的成功生成一起检查，能确认实验观测到的传输行为。多个请求共用实例时，用时间窗、标签或请求日志归因。[L1 counter](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/l1.py#L64) · [Engine counter](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/engine.py#L52)
+| 时点 | 查写读证据 | 写入总计 | 加载总计 |
+| --- | --- | ---: | ---: |
+| 发 A 前 | 取两项 counter 的基线 | 100 | 12 |
+| A 的 STORE 完成 | A 新发布四块，才开始 B | 104 | 12 |
+| B 的 LOOKUP 有结果 | 可读端点 1024 token，等待后续分配和回填 | 104 | 12 |
+| B 的 RETRIEVE 结束且生成成功 | 服务端报告四块读回，worker 的回填供生成使用 | 104 | 16 |
+
+由此得到 A 的增量为 **写 4 / 读 0**，B 为 **写 0 / 读 4**。LOOKUP 刚完成时，写入和加载总计可以保持不变。探针测每次调用的前后差值，再用成功生成结果和日志核对是否走完整条链路。[A 与 B 的实测](../evaluation/results.md)
+
+写入计数来自 L1 写完成事件，读取计数来自 `MP_RETRIEVE_END`。Prefetch 完成后也有自己的事件，包含可用端点与层级归因。启用 APC 时，外部命中、已有本地前缀和最终新增回填分别按自己的范围计量。[L1 指标](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/l1.py#L47) · [预取结果事件](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/lookup.py#L727) · [加载指标](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/engine.py#L52)
+
+聚合指标要按实例、请求日志或标签归因。若过程中更换 LMCache 进程，从新实例采集基线再算增量。实验探针发现计数回落时停止比较，避免把两次服务的总计当成一次请求的数据。[探针计数判断](https://github.com/KimmoZAG/LMCache-Reading/blob/main/labs/probe.py)
 
 ### 推进写入计数与读取时序 { #counter-trace }
 
@@ -46,6 +52,6 @@ T_复用 ≈ T_排队 + T_lookup + T_有效读回 + T_剩余_prefill + T_首_tok
 
 本仓库探针在同一进程中计 `LLM.generate()` 的一次单 token 调用。它能做受控的路径对照。线上 TTFT 需要从真实客户端的流式请求单独采集。查看 [实测记录](../evaluation/results.md) 的调用计时与 [故障定位](../evaluation/troubleshooting.md)。
 
-## 下一步读什么
+## 带着计数去跑真实实验
 
-看 [P/D 分离](../advanced/disaggregation.md)，比较设备间交接与跨请求复用的耗时边界。看 [CacheBlend](../advanced/cacheblend.md)，理解切换文档顺序后如何评估复用和生成质量。
+先写下 A 和 B 的两列增量，再检查实际生成是否成功。下一课依次用纯 vLLM、接入 MP 和两个重启对照验证这些结果。[实验 3](../labs/vllm-mp.md)
