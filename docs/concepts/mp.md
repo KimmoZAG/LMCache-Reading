@@ -1,63 +1,40 @@
-# 一次请求穿过 LMCache MP
+# A 写入与 B 读回总览
 
-vLLM 管理模型、调度器和 GPU KV blocks。LMCache MP 作为独立进程管理存储和缓存访问。二者通过 `LMCacheMPConnector` 约定 token 范围和搬运方式。本文跟踪 A 写入、B 复用以及下一次进程重启。[固定版本架构入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/docs/source/mp/index.rst)
+A 与 B 的输入各有 1032 个 token。前 1024 个相同，最后 8 个各不相同。固定课程的单卡 vLLM + LMCache MP 配置，关闭 vLLM 的 APC，使用独立 MP 服务的 CPU L1。把共同前缀的四个 256-token chunk 记为 `K0 K1 K2 K3`。[实验配置](../labs/vllm-mp.md)
 
-## 系统里有哪些角色
-
-| 角色 | 持有的状态 | 负责的决定 |
-| --- | --- | --- |
-| vLLM scheduler | 请求队列、已计算 token、block 分配元数据 | 是否等外部 KV，哪些 GPU slots 用于回填，哪些位置仍需计算 |
-| vLLM worker | 模型和 GPU 上的 KV 张量 | 获取或发布 KV，执行剩余 prefill 与 decode |
-| LMCache MP | 请求会话、块键、存储控制器 | 决定哪段前缀可读，编排写入、预取和释放 |
-| L1 | 热 KV 对象和在途缓冲，实验中是 CPU DRAM | 为活跃读写提供暂存和驻留容量 |
-| 可选 L2 | 由 adapter 管理的文件、块或远端对象 | 延长缓存驻留范围，按后端能力支持跨服务重启读回 |
-
-APC 开启时，同一引擎已保有的 GPU 前缀可以先由 vLLM 计入。随后 connector 根据已有位置与分块对齐决定还需查询、加载的范围。实验关闭 APC，让采集到的 LMCache 读回计数对应这一条外部路径。[Connector 入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1286)
-
-## A 先计算并写回
+## 一条请求时间线 { #request-sequence }
 
 ```mermaid
 sequenceDiagram
     participant S as vLLM scheduler
-    participant W as vLLM worker
-    participant M as LMCache MP
-    participant L as CPU L1
-    S->>M: LOOKUP A 的可复用前缀
-    M-->>S: 前缀可用长度为 0
-    S->>W: 安排 A 的 prefill
-    W->>W: 计算 A 全部输入的 KV
-    W->>M: 准备并提交 4 个完整 chunk
-    M->>L: 写入并完成发布
-    Note over M,L: 等待 L1 写计数增加 4 后提交 B
+    participant W as vLLM worker GPU
+    participant M as LMCache MP 的 CPU L1
+    S->>M: A LOOKUP
+    M-->>S: 可读前缀 0
+    S->>W: 计算 A 的全部输入
+    W->>M: A STORE 四个完整 chunk
+    Note over M: K0 至 K3 写完成并可查询
+    S->>M: B LOOKUP
+    M-->>S: 连续可读范围 1024 token
+    S->>W: 分配目标 GPU blocks
+    W->>M: B RETRIEVE 四块
+    M-->>W: KV 张量回填 GPU
+    W->>W: 计算 B 的八个尾部位置并采样
 ```
 
-A 是 1032-token 冷请求。前 1024 个 token 形成 4 个完整 chunk，剩余 8 个仍参与 prefill。在 `engine_driven` 路径，worker 从 GPU blocks 收集数据再把 CPU 数据交给服务端写入。探针先等写完成计数，再发下一条，消除异步提交和第二条 lookup 之间的竞争。[传输实现](../internals/transfer.md) · [L1 写入事件](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/l1.py#L64)
+A 先查询，得到空范围。vLLM worker 计算 1032 个输入位置，前 1024 个位置形成四个完整块。STORE 把这些块写到 CPU L1。探针等 A 的 L1 写入计数增加四块再提交 B，因此 B 的 LOOKUP 查询的是已发布的数据。
 
-## B 查询、预取、回填
+B 查询时，服务端准备四块连续可读的前缀，scheduler 据此分配 GPU block。worker 通过 RETRIEVE 把四个 chunk 的约 112 MiB KV 搬进目标位置。回填完成后，模型按自己的尾部 token 继续计算和生成。[容量计算](capacity.md#kv-size)
 
-```mermaid
-sequenceDiagram
-    participant S as vLLM scheduler
-    participant M as LMCache MP
-    participant L as L1 + 可选 L2
-    participant W as vLLM worker
-    S->>M: LOOKUP B 的前缀
-    M->>L: 匹配连续 chunk 必要时预取
-    S->>M: 查询预取状态
-    M-->>S: 可读前缀 1024 token
-    S->>S: 分配待回填的 GPU block
-    S->>W: 交付加载范围与 block 元数据
-    W->>M: 读取 4 个 chunk
-    M-->>W: 返回或搬运 KV
-    W->>W: GPU 回填完成后计算新尾巴
-```
+## 三个操作分别交付什么 { #operation-contracts }
 
-1. 调度侧的 `get_num_new_matched_tokens` 提交或轮询查询。若 L2 需要加载，状态可能先是等待。
-2. 服务端从 token 生成对象键，对 L1 中已有块做读预留，并按需从 L2 预取进 L1。
-3. vLLM 为该范围分配 GPU blocks，在 connector metadata 里向 worker 提供相应的目标槽位。
-4. worker 走所选传输路径，完成回填再使用这部分 KV。尾巴的 8 个位置仍要算，随后可以采样首个 token。
+| 操作 | 发起侧 | 数据方向 | 交付给下一阶段 |
+| --- | --- | --- | --- |
+| **LOOKUP** | scheduler | 向 MP 发送 token、模型身份和查询范围 | 可用前缀的端点，必要时预取到 L1 并保留读取权 |
+| **STORE** | worker | KV 从 GPU 经传输路径写入 LMCache | L1 完成写入的对象可供后续请求查询 |
+| **RETRIEVE** | worker | 已准备的 KV 经传输路径回填 GPU | 指定 GPU block 可用于后续计算 |
 
-查到键、数据已在 L1、GPU 加载已完成分别发生在不同阶段。实验以对应的计数或日志定位进度。[服务端查询](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/lookup.py#L192) · [Worker 入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L933) · [证据对照](measurement.md)
+这里的 STORE 和 RETRIEVE 是数据方向。实验的 `engine_driven` inline 接口分别通过 prepare 和 commit 两阶段协调。scheduler 处理逻辑 token 范围，worker 读写实际张量，独立 MP 服务管理键、存储和传输状态。[Scheduler 入口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L1286) · [传输接口](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/engine_driven_transfer.py#L534)
 
 ### 推进 A、B、C 的请求时序 { #mp-trace }
 
@@ -67,6 +44,4 @@ sequenceDiagram
 
 ## 谁重启，哪些数据跟着走
 
-结束 A 的 vLLM 进程后，它的 GPU blocks 会释放。独立 LMCache 服务继续运行时，前四块可经同一缓存身份被新的 vLLM 进程读到。继续停止该 LMCache 服务时，实验的 CPU L1 随服务退出。下次访问冷启动的服务，应重新写入四块。若另有 L2，则要单独核对写入是否成功、数据与索引能否恢复以及重启后的查询结果。[GPU 重启实验](../labs/vllm-mp.md#restart) · [存储生命周期](../internals/storage.md)
-
-继续读 [Connector 调度与 worker](../internals/connector.md)，把图里的每个箭头对应到函数。
+A 的 vLLM 退出后，那个引擎的 GPU blocks 释放。独立 LMCache 继续运行时，新的 vLLM 可以按同一身份读取 CPU L1 的四个块。L1-only 服务也重启后，A 的对象随进程退出，下一次查询从冷缓存开始。[两种重启的实测](../labs/vllm-mp.md#restart)
