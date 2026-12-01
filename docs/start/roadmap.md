@@ -7,7 +7,7 @@ A 和 B 都有 1032 个输入 token，前 1024 个相同。每块 256 个 token�
 ## 课程顺序 { #course-order }
 
 1. **从输入算出缓存块。** [一次推理里的 KV Cache](../concepts/kv-cache.md) → [前缀与链式哈希](../concepts/prefix.md) → [缓存键与模型身份](../concepts/cache-identity.md) → [容量计算](../concepts/capacity.md) → [实验 1 · 预测前缀命中](../labs/prefix-cache.md)
-2. **跟完一轮 LMCache 数据流。** [A 写入与 B 读回总览](../concepts/mp.md) → [LOOKUP](../internals/lookup.md) → [STORE](../internals/store.md) → [调度与回填位置](../internals/connector.md) → [传输路径](../internals/transfer.md) → [L1、L2 与缓存生命周期](../internals/storage.md) → [固定版本源码地图](../internals/source-map.md)
+2. **跟完一轮 LMCache 数据流。** [A 写入与 B 读回总览](../concepts/mp.md) → [LOOKUP](../internals/lookup.md) → [STORE](../internals/store.md) → [RETRIEVE](../internals/retrieve.md) → [调度与回填位置](../internals/connector.md) → [传输路径](../internals/transfer.md) → [L1、L2 与缓存生命周期](../internals/storage.md) → [固定版本源码地图](../internals/source-map.md)
 3. **用实验和指标验证。** [实验 2 · LRU 与两层缓存](../labs/cache-lifecycle.md) → [指标与延迟成本](../concepts/measurement.md) → [实验 3 · vLLM 跨进程命中](../labs/vllm-mp.md) → [实验 4 · 边界和性能](../labs/benchmark.md) → [实测记录](../evaluation/results.md) → [按请求阶段排查](../evaluation/troubleshooting.md) → [决定何时接入](../evaluation/decision.md)
 4. **迁移到其他工作负载。** [P/D 分离](../advanced/disaggregation.md) → [CacheBlend](../advanced/cacheblend.md) → [文档问答综合项目](../advanced/capstone.md)
 

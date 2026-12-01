@@ -30,3 +30,5 @@ vLLM GPU 上的分页 KV
 A 返回首个生成 token 时，保存链路可能还在异步提交中。在课程的专用实例上，A 使用全新前缀，探针等待 `lmcache_mp_l1_write_chunks_total` 增加 4 再发 B，并核对 B 实际能读回四块。计数随 L1 结束写入事件更新。通用部署还需关联请求日志、确认哪些对象写成，以及写入后是否被淘汰。[L1 写入指标订阅](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/mp_observability/subscribers/metrics/l1.py#L47) · [实验中的计数](../labs/vllm-mp.md#expected-counters)
 
 L1 写完成之后，可配置的 L2 写回沿另一条异步路径进行。要测跨 LMCache 服务恢复，另外核对后端提交与恢复情况。课程主实验采用 RAM L1，B 在同一 MP 进程仍持有四块时查询。[StoreController](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/distributed/storage_controllers/store_controller.py#L573)
+
+A 的四块一旦可读，B 用 LOOKUP 准备这段前缀，再由 [RETRIEVE 回填 GPU](retrieve.md)。
