@@ -4,43 +4,17 @@ title: 首页
 
 # LMCache 学习手册
 
-**同一份长文档被问了两次，第二次能省下多少 GPU 计算？** 从这条请求出发，算出前缀命中的块数，跟踪 KV 从 vLLM 到 LMCache 再回到 GPU 的过程，然后用实测判断复用是否划算。
+沿着一次 KV 缓存复用，学会从 vLLM 的输入 token 跟到 LMCache 的查找、写入和读回。课程以两个共享前缀的请求为例，最后用实验核对实际加载的块数和耗时。
 
-[进入 18 个互动练习](interactive.md){ .md-button .md-button--primary }
-[查看学习路线](start/roadmap.md){ .md-button }
+[开始学习](start/roadmap.md){ .md-button .md-button--primary }
 
-## 从你关心的问题开始
+## 贯穿课程的两个请求
 
-<div class="grid cards" markdown>
+A 和 B 的开头 1024 个 token 相同，末尾各有 8 个不同的 token。A 首次查询时缓存为空，vLLM 计算输入，再把四个完整 chunk 写入 LMCache。B 查询同一前缀，取得可读取的范围，把四个 chunk 回填到 GPU，再计算自己的尾部。
 
--   **为什么只能复用连续前缀？**
+```text
+A   LOOKUP 未命中 → GPU 计算 → STORE 写入四块
+B   LOOKUP 命中四块 → RETRIEVE 回填 GPU → GPU 计算新尾部
+```
 
-    从 prefill 和 decode 入手，用 token ID、256-token chunk 和链式哈希推导结果。
-
-    [阅读 KV Cache 基础](concepts/kv-cache.md)
-
--   **命中的 KV 怎样回到 GPU？**
-
-    跟一条请求走过 scheduler、connector、MP server、L1/L2 和 worker，对照 17 个源码位置。
-
-    [跟踪一次请求](concepts/mp.md)
-
--   **怎样亲手证明跨进程命中？**
-
-    前两个实验只用 Python。再用真实 vLLM 核对读取计数，并分别重启引擎与缓存服务。
-
-    [开始动手实验](labs/cache-lifecycle.md)
-
--   **命中以后一定更快吗？**
-
-    对比加载、重算、排队与传输的代价。用小型文档问答服务把测试写成一页缓存评估报告。
-
-    [查看性能数据](evaluation/results.md)
-
-</div>
-
-## 一条贯穿全站的请求
-
-A 和 B 有 1024 个共同前缀 token，尾部各有 8 个不同 token。A 写入 **4** 个完整 chunk，B 从 CPU L1 加载 **4** 个。替换首个 token 后加载变为 **0**。即使确认命中，在实测的 inline 路径里，读回约 112 MiB 仍比重新 prefill 慢。跟着 [GPU 实验](labs/vllm-mp.md) 复现，再对照 [延迟成本](concepts/measurement.md)。
-
-源码导读与 GPU 实验以 LMCache `v0.5.7.post1`、vLLM `0.33.0` 为基准。[版本与环境](start/versions.md)
+每个阶段都沿用这组输入。先算出预期块数，再查源码、操作互动练习，最后用真实 vLLM 对照验证。
