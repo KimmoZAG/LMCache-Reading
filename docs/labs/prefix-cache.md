@@ -37,4 +37,4 @@ python labs/prefix_cache.py --chunk-size 3
 
 在脚本中，`chunk_keys` 只生成完整块的键，上一块的 SHA-256 摘要参与下一块。`shared_prefix_length` 比较 token 列表，`lookup` 匹配已存的键并在第一个缺失处停止。这两种计数放到同一张表里，就能区分输入相同长度和缓存实际可用长度。
 
-试用 `--chunk-size 10` 和 `--chunk-size 11`。前者原样重发覆盖 10，所有修改版本为 0。后者连原样重发都覆盖 0，因为 A 只有 10 个 token。这是最简单的整块边界负对照。接下来让 LRU 自己淘汰一块，观察 L2 能否补回。[实验 2](cache-lifecycle.md)
+试用 `--chunk-size 10` 和 `--chunk-size 11`。前者原样重发覆盖 10，所有修改版本为 0。后者连原样重发都覆盖 0，因为 A 只有 10 个 token。这是最简单的整块边界负对照。下一课把同样的整块规则应用到真实路径。课程把 8-token 的玩具前缀换成 1024 个 token，对照 A 写入和 B 读回的四块。[A 写入与 B 读回总览](../concepts/mp.md)

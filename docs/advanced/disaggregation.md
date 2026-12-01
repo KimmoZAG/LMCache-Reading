@@ -39,4 +39,4 @@ flowchart LR
 - 交接张量的字节数、可用带宽、失败或超时比例以及备用路径。
 - 从 GPU、LMCache L1 和其他可用层复用的 token，明确这部分是否与 P/D 移动重叠。
 
-首轮可以画一张请求 trace 表，把 prefill 完成、交接完成、首 token、最后 token 逐行记录。当前仓库的单卡实验覆盖 [MP 读回](../labs/vllm-mp.md)，真正的 P/D 路径按上游拓扑和应用负载验证。[评估模板](capstone.md)
+首轮可以画一张请求 trace 表，把 prefill 完成、交接完成、首 token、最后 token 逐行记录。当前仓库的单卡实验覆盖 [MP 读回](../labs/vllm-mp.md)，真正的 P/D 路径按上游拓扑和应用负载验证。下一课沿着跨请求复用这条路径，观察文档顺序变化后的候选片段。[CacheBlend](cacheblend.md)

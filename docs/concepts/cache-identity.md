@@ -40,4 +40,4 @@
 3. 选择一个请求 ID 关联日志，核对从 lookup 到回填完成的时间点。
 4. 保持 token 与模型相同，换进程或换 salt 单独做一次对照。
 
-在 [CPU 生命周期实验](../labs/cache-lifecycle.md) 里，模型或 salt 变化会使读回变为零。真实 MP 的完整路径见 [调度与 worker](../internals/connector.md)。
+确定了每块的身份，接下来算每个对象要占多少字节。后续用同一份容量账单解释哪些前缀能留在缓存里。[计算 KV 大小与缓存容量](capacity.md)
