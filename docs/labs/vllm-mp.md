@@ -1,6 +1,6 @@
 # 实验 3 · 用真实 vLLM 验证跨进程命中
 
-**目标**是用指标验证 A 写、B 读、C 因首 token 变化而重新计算，并分别更换 vLLM 和 LMCache 进程。探针使用真实 CUDA 推理与随机权重，直接传入 token ID。常规 B 请求有 1024 个共享前缀 token 和 8 个不同的尾部 token。[探针源码](https://github.com/KimmoZAG/LMCache-Reading/blob/main/labs/probe.py)
+**目标**是沿同一对请求验证 A 的 STORE、B 的 LOOKUP 与实际 RETRIEVE。三项通过后，用首 token 变化和两个重启对照定位命中的前提。探针使用真实 CUDA 推理与随机权重，直接传入 token ID。常规 B 请求有 1024 个共享前缀 token 和 8 个不同的尾部 token。[探针源码](https://github.com/KimmoZAG/LMCache-Reading/blob/main/labs/probe.py)
 
 ## 1. 准备运行环境
 
@@ -24,7 +24,7 @@ python -c 'import torch; print(torch.__version__, torch.cuda.is_available())'
 
 ## 2. 建立纯 vLLM 基线
 
-在终端 A 的仓库根目录、已激活的环境中执行。该组会运行 warmup、cold、shared prefix、changed first token。两组的 APC 都关闭，GPU KV cache 均固定 512 MiB。每条测量请求只生成一个 token。
+在vLLM 终端 的仓库根目录、已激活的环境中执行。该组会运行 warmup、cold、shared prefix、changed first token。两组的 APC 都关闭，GPU KV cache 均固定 512 MiB。每条测量请求只生成一个 token。
 
 ```bash
 python labs/probe.py --seed 42
@@ -34,7 +34,7 @@ python labs/probe.py --seed 42
 
 ## 3. 启动独立 LMCache
 
-在终端 B 同一目录启动实验专用的 LMCache 服务，保持前台运行以查看日志。配置使用 CPU L1，容量 0.5 GiB，256-token chunk，LRU，以及 `engine_driven` 的 inline 路径。
+在LMCache 终端 同一目录启动实验专用的 LMCache 服务，保持前台运行以查看日志。配置使用 CPU L1，容量 0.5 GiB，256-token chunk，LRU，以及 `engine_driven` 的 inline 路径。
 
 ```bash
 source .venv/bin/activate
@@ -44,22 +44,22 @@ LMCACHE_TRACK_USAGE=false lmcache server \
   --supported-transfer-mode engine_driven
 ```
 
-5555 是探针连接的 ZMQ 端口，8080 提供健康状态和 Prometheus 指标。两个地址都绑定回环。探针固定这些端口和 chunk 大小，运行时用这组配置。回到终端 A，确认就绪再执行接入组。
+5555 是探针连接的 ZMQ 端口，8080 提供健康状态和 Prometheus 指标。两个地址都绑定回环。探针固定这些端口和 chunk 大小，运行时用这组配置。回到vLLM 终端，确认就绪再执行接入组。
 
 ```bash
 curl --fail --silent --show-error http://127.0.0.1:8080/healthcheck
 python labs/probe.py --seed 42 --lmcache --wait-timeout 60
 ```
 
-### 核对 A、B、C 的计数 { #expected-counters }
+### 把 A、B、C 的输出对应到查写读 { #expected-counters }
 
-| 探针行 | 构造办法 | 每请求新增 L1 写入 | 每请求新增加载 |
+| 探针行 | 按主流程核对 | 新增 L1 写入 | 新增加载 |
 | --- | --- | ---: | ---: |
-| A · `cold` | 新的 1024-token 前缀加 8-token 尾巴 | 4 | 0 |
-| B · `shared prefix` | A 的前缀，换 8-token 尾巴 | 0 | 4 |
-| C · `changed first token` | B 的首个 token 改成不同 ID | 4 | 0 |
+| A · `cold` | LOOKUP 空，prefill 后 STORE 发布四个完整块 | 4 | 0 |
+| B · `shared prefix` | LOOKUP 找到 A 的 1024-token 前缀，RETRIEVE 回填四块，再处理 8 个尾部位置 | 0 | 4 |
+| C · `changed first token` | 首 token 改变，LOOKUP 空，重新计算并写入新的四块 | 4 | 0 |
 
-探针每次调用前记录 8080 的两个 counters。生成返回后轮询到预期增量再继续，这样 A 写完四个块才会发 B。也可在终端直接看当前总量。没有发生过相应事件时，该指标序列可能尚未出现。[指标定义](../concepts/measurement.md)
+在新启动的实验实例上按 A、B、C 顺序读表。探针在 A 的写计数增加 4 后才发送 B。B 的读计数增加 4 且生成成功时，将 vLLM 终端的 `shared prefix` 与 LMCache 终端的 `Retrieved 1024 tokens` 对齐。由此依次验证 STORE 生效、同键范围可读和 RETRIEVE 完成。[指标判读示例](../concepts/measurement.md#evidence-timeline)
 
 ```bash
 curl --fail --silent --show-error http://127.0.0.1:8080/metrics \
@@ -68,7 +68,7 @@ curl --fail --silent --show-error http://127.0.0.1:8080/metrics \
 
 ## 4. 分别验证两种重启 { #restart }
 
-**先只更换 vLLM 进程。** 等步骤 3 的 Python 退出，终端 B 的 LMCache 继续运行。保持模型路径、seed、前缀长度与 chunk 配置一致，在终端 A 执行下方命令。
+**D · 只更换 vLLM 进程。** 等步骤 3 的 Python 退出，LMCache 终端 的 LMCache 继续运行。保持模型路径、seed、前缀长度与 chunk 配置一致，在vLLM 终端 执行下方命令。
 
 ```bash
 python labs/probe.py --seed 42 --lmcache --expect-resident --wait-timeout 60
@@ -76,7 +76,7 @@ python labs/probe.py --seed 42 --lmcache --expect-resident --wait-timeout 60
 
 这个模式启动新的 vLLM 进程，只发一条新的尾部请求，预期 `resident prefix` 为 **写 0 / 读 4**。LMCache 日志可见对应的 `Retrieved 1024 tokens`。当前引擎没有 warmup A，初始 GPU 缓存里没有这段前缀，读回来自仍在运行的 CPU L1。
 
-**再重启实验专用的 LMCache。** 等终端 A 的探针退出，在终端 B 按 Ctrl+C 停止自己的实验进程，重新执行步骤 3 的 server 命令。确认健康后在终端 A 执行下方命令。
+**E · 再重启实验专用的 LMCache。** 等vLLM 终端 的探针退出，在LMCache 终端 按 Ctrl+C 停止自己的实验进程，重新执行步骤 3 的 server 命令。确认健康后在vLLM 终端 执行下方命令。
 
 ```bash
 curl --fail --silent --show-error http://127.0.0.1:8080/healthcheck
