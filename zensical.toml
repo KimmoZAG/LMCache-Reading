@@ -19,6 +19,7 @@ nav = [
   ] },
   { "LMCache 主数据流" = [
     { "A 写入与 B 读回总览" = "concepts/mp.md" },
+    { "LOOKUP · 定位可读前缀" = "internals/lookup.md" },
     { "从调度器跟到 worker" = "internals/connector.md" },
     { "KV 传输路径" = "internals/transfer.md" },
     { "L1、L2 与缓存生命周期" = "internals/storage.md" },
