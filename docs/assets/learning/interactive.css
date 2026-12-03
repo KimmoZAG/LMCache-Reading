@@ -456,8 +456,22 @@
   overflow-wrap: anywhere;
 }
 
-.lm-exercise .lm-inspect-subheading {
-  margin-top: 1.25rem;
+.lm-exercise .lm-walkthrough-title {
+  margin: 0 0 0.4rem;
+  font-size: 0.95rem;
+}
+
+.lm-exercise .lm-hash-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.55rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--lm-reuse-ink);
+  border-radius: 0.35rem;
+  background: var(--lm-reuse-bg);
+  color: var(--lm-reuse-ink);
+  font-size: 0.8rem;
 }
 
 @media (max-width: 30rem) {

@@ -131,7 +131,7 @@ export function table(headers, rows) {
   return wrapper;
 }
 
-export function stepper(getSteps, render, complete) {
+export function stepper(getSteps, render, complete, nextLabel = () => "下一步") {
   let index = 0;
   const counter = element("span", "", "lm-step-count");
   const previous = button("上一步", () => {
@@ -148,6 +148,7 @@ export function stepper(getSteps, render, complete) {
     const steps = getSteps();
     previous.disabled = index === 0;
     next.disabled = index === steps.length - 1;
+    next.textContent = nextLabel(steps[index + 1]);
     counter.textContent = `第 ${index + 1} 步 / 共 ${steps.length} 步`;
     render(steps[index], index);
   }

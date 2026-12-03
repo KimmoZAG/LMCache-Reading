@@ -41,6 +41,10 @@ test("the prefix comparison accepts token separators and stops at the first chan
 
 test("the study room requests split into four shared chunks and separate question tails", () => {
   const { prefixText, prefixTokens, hashes, tails } = chunkExample;
+  const prefixChars = Array.from(prefixText);
+  const opening = prefixTokens.slice(0, 3)
+    .map(([id, start, end]) => [prefixChars.slice(start, end).join(""), id]);
+  assert.deepEqual(opening, [["请", 14880], ["阅读", 101113], ["下面", 100431]]);
   const shared = prefixTokens.map(([id]) => id);
   const requestA = [...shared, ...tails.A.tokens.map(([id]) => id)];
   const requestB = [...shared, ...tails.B.tokens.map(([id]) => id)];

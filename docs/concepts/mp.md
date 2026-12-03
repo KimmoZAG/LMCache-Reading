@@ -1,6 +1,6 @@
 # A 写入与 B 读回总览
 
-A 问「怎样取消明天的自习室预约？」B 问「超过十五分钟未签到怎么办？」两条请求都把同一份预约手册放在开头。手册与提问提示占 1024 个 token，分别加上 8 个问题 token。沿课程的单卡 vLLM + LMCache MP 配置，关闭 vLLM 的 APC，由独立 MP 服务的 CPU L1 持有共享前缀的四个块 `K0 K1 K2 K3`。[点开四个块看实际 token](prefix.md#chunk-align) · [实验配置](../labs/vllm-mp.md)
+A 问「怎样取消明天的自习室预约？」B 问「超过十五分钟未签到怎么办？」两条请求都把同一份预约手册放在开头。手册与提问提示占 1024 个 token，分别加上 8 个问题 token。沿课程的单卡 vLLM + LMCache MP 配置，关闭 vLLM 的 APC，由独立 MP 服务的 CPU L1 持有共享前缀的四个块 `K0 K1 K2 K3`。[回看词表编号和块哈希](prefix.md#chunk-align) · [实验配置](../labs/vllm-mp.md)
 
 ## 一条请求时间线 { #request-sequence }
 

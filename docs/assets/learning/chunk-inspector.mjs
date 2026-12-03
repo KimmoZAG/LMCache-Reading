@@ -2,7 +2,7 @@ import { chunkExample } from "./chunk-example-data.mjs";
 import { kvBytesPerToken } from "./models.mjs";
 import { button, controls, element, note, onInput, selectControl, stats, status } from "./ui.mjs";
 
-const CHUNK_SIZE = 256;
+export const CHUNK_SIZE = 256;
 const PAGE_SIZE = 16;
 const LAYERS = 28;
 const KV_HEADS = 8;
@@ -76,16 +76,20 @@ export function chunkInspector(root, complete) {
   const tensorPanel = element("div", "", "lm-inspect-tensor");
   const hashDetails = element("details", "", "lm-inspect-details");
   const hashText = element("code", "", "lm-inspect-hash");
-  hashDetails.append(element("summary", "查看完整 chunk hash"), hashText);
+  const hashLabel = element("summary");
+  hashDetails.append(
+    hashLabel,
+    note("这一段编号和前一块的哈希共同算出这个值。LOOKUP 和 STORE 用它组成查找、写入 KV 的同一个对象键。"),
+    hashText,
+  );
   const plane = selectControl("张量分量", [[0, "K"], [1, "V"]]);
   const layer = selectControl("层", Array.from({ length: LAYERS }, (_, index) => [index, String(index)]));
   const head = selectControl("KV 头", Array.from({ length: KV_HEADS }, (_, index) => [index, String(index)]));
   const tensorSlice = element("code");
   const byteRange = status();
   tensorPanel.append(
-    element("strong", "L1 对象中的 KV 张量"),
+    element("strong", "STORE 写进 L1 的 K/V 向量"),
     note("形状 [2, 28, 256, 1024] 对应 K/V、层、块内位置、8 个 KV 头的连续分量。每个 FP16 元素占 2 字节。"),
-    hashDetails,
     controls(plane, layer, head),
     tensorSlice,
     byteRange,
@@ -119,15 +123,16 @@ export function chunkInspector(root, complete) {
     selectTile(tokenTiles, position - pageStart);
     const { id, piece } = readToken(position);
     const { page, pageSlot, chunkSlot } = tokenLocation(position);
+    const wire = note("编号写成 4 字节发送给 LMCache ");
+    wire.append(element("code", packedTokenBytes(id)));
     tokenData.replaceChildren(
       stats(
         ["输入位置", position],
-        ["原文片段 · ID", `${displayPiece(piece)} · ${id}`],
+        ["片段 → 词表编号", `「${displayPiece(piece)}」→ ${id}`],
         ["GPU 逻辑页 / 页内格", `${page} / ${pageSlot}`],
-        ["L1 块内位置", segment === prompt.shared ? chunkSlot : "尾部走本地计算"],
+        ["L1 块内位置", segment === prompt.shared ? chunkSlot : "这个尾部由模型计算"],
       ),
-      note("LOOKUP 的 token ID 按 4 字节大端 uint32 打包。"),
-      element("code", packedTokenBytes(id)),
+      wire,
     );
     showSlice();
   }
@@ -162,11 +167,13 @@ export function chunkInspector(root, complete) {
 
     const pageCount = Math.ceil((chunkEnd - chunkStart) / PAGE_SIZE);
     selection.textContent = tail
-      ? `${label} 的问题尾部，位置 [${chunkStart}, ${chunkEnd})。这 8 个位置由各自的请求计算。`
-      : `${label} · K${index}，位置 [${chunkStart}, ${chunkEnd})，${pageCount} 个 GPU 页。A 写入的同一 L1 对象供 B 读回，占 ${CHUNK_BYTES / 1024 ** 2} MiB。`;
+      ? `${label} 的问题尾部，位置 [${chunkStart}, ${chunkEnd})。LOOKUP 以完整的 256 个位置为一块。尾部的 ${segment.tokens.length} 个位置由各自的请求计算。`
+      : `${label} · K${index}，位置 [${chunkStart}, ${chunkEnd})，由 ${pageCount} 个 GPU 页承载。A 写入的 KV 供 B 读回，这个 L1 对象占 ${CHUNK_BYTES / 1024 ** 2} MiB。`;
     tensorPanel.hidden = tail;
+    hashDetails.hidden = tail;
     if (!tail) {
       hashDetails.open = false;
+      hashLabel.textContent = `展开 K${index} 的块哈希（用于查、存 KV）`;
       hashText.textContent = hashes[index];
     }
     pageTiles = Array.from({ length: pageCount }, (_, at) => {
@@ -216,9 +223,16 @@ export function chunkInspector(root, complete) {
     pageText,
     tokens,
     tokenData,
+    hashDetails,
     tensorPanel,
   );
-  root.append(legend, tracks, fullText, detail);
+  root.append(
+    note("点一个 chunk，再选一个 GPU 页和页内的 token。每页存 16 个位置的 KV，完整块用 16 页。图中的页号是请求内的顺序，实际 GPU block 由 vLLM 分配。"),
+    legend,
+    tracks,
+    fullText,
+    detail,
+  );
   onInput([plane, layer, head], showSlice);
   showChunk("A", 0);
 }

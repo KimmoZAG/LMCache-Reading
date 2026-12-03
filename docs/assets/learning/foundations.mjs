@@ -1,5 +1,6 @@
 import { chunkExample } from "./chunk-example-data.mjs";
 import { chunkInspector } from "./chunk-inspector.mjs";
+import { chunkWalkthrough } from "./chunk-walkthrough.mjs";
 import {
   chunkCoverage, commonPrefix, differentKeyFields, kvBytesPerToken, parseTokenIds,
 } from "./models.mjs";
@@ -113,9 +114,15 @@ function tokenPair(root, complete) {
 }
 
 function chunkAlign(root, complete) {
+  const walkthrough = element("section", "", "lm-chunk-walkthrough");
+  walkthrough.setAttribute("aria-label", "从词表编号到查写缓存");
+  chunkWalkthrough(walkthrough, complete);
+
   const inspector = element("section", "", "lm-chunk-inspector");
   inspector.setAttribute("aria-label", "自习室问答的 chunk 存储图");
   chunkInspector(inspector, complete);
+  const inspectDetails = element("details", "", "lm-inspect-details");
+  inspectDetails.append(element("summary", "继续查看 chunk 对应的 GPU 页和 KV 张量"), inspector);
   const prefix = numberControl("共有前缀 token", 1000, 0, 8192);
   const chunk = selectControl("LMCache chunk 大小", [[128, "128 tokens"], [256, "256 tokens"], [512, "512 tokens"]], 256);
   const results = element("div");
@@ -145,15 +152,16 @@ function chunkAlign(root, complete) {
     chunk.input.value = 256;
     render(true);
   }));
-  root.append(
-    inspector,
-    element("h4", "改变前缀长度试算边界", "lm-inspect-subheading"),
+  const boundaryDetails = element("details", "", "lm-inspect-details");
+  boundaryDetails.append(
+    element("summary", "试算前缀长度和分块边界"),
     note("假设完整的前缀块都可读，vLLM 的 APC 关闭。"),
     controls(prefix, chunk),
     actions(...presets),
     results,
     explanation,
   );
+  root.append(walkthrough, inspectDetails, boundaryDetails);
   render(false);
 }
 
