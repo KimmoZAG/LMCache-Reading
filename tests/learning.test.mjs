@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { chunkExample } from "../docs/assets/learning/chunk-example-data.mjs";
+import { kvHeadSlice, packedTokenBytes, tokenLocation } from "../docs/assets/learning/chunk-inspector.mjs";
 import { evaluation } from "../docs/assets/learning/evaluation.mjs";
 import { foundations } from "../docs/assets/learning/foundations.mjs";
 import {
@@ -35,6 +37,43 @@ test("the prefix comparison accepts token separators and stops at the first chan
   assert.equal(commonPrefix([1, 2, 3], [1, 2]), 2);
   assert.deepEqual(chunkCoverage(1000, 256), { chunks: 3, covered: 768, remainder: 232 });
   assert.deepEqual(chunkCoverage(1024, 256), { chunks: 4, covered: 1024, remainder: 0 });
+});
+
+test("the study room requests split into four shared chunks and separate question tails", () => {
+  const { prefixText, prefixTokens, hashes, tails } = chunkExample;
+  const shared = prefixTokens.map(([id]) => id);
+  const requestA = [...shared, ...tails.A.tokens.map(([id]) => id)];
+  const requestB = [...shared, ...tails.B.tokens.map(([id]) => id)];
+  assert.equal(requestA.length, 1032);
+  assert.equal(requestB.length, 1032);
+  assert.equal(commonPrefix(requestA, requestB), 1024);
+  assert.equal(hashes.length, 4);
+  assert.equal(new Set(hashes).size, 4);
+  assert.ok(hashes.every(hash => /^[a-f0-9]{64}$/u.test(hash)));
+  assert.equal(hashes[0].slice(0, 12), "b833017e10c0");
+  assert.deepEqual([requestA[1024], requestB[1024]], [102066, 100381]);
+
+  for (const { text, tokens } of [{ text: prefixText, tokens: prefixTokens }, ...Object.values(tails)]) {
+    const length = Array.from(text).length;
+    for (const [id, start, end] of tokens) {
+      assert.ok(Number.isInteger(id) && id >= 0 && id < 151936);
+      assert.ok(Number.isInteger(start) && Number.isInteger(end) && 0 <= start && start < end && end <= length);
+    }
+  }
+
+  const homepage = readFileSync(new URL("../docs/index.md", import.meta.url), "utf8");
+  for (const { text } of Object.values(tails)) assert.ok(homepage.includes(text));
+});
+
+test("the chunk viewer separates wire IDs, GPU pages and FP16 KV bytes", () => {
+  assert.equal(packedTokenBytes(14880), "00 00 3A 20");
+  assert.equal(packedTokenBytes(102066), "00 01 8E B2");
+  assert.deepEqual(tokenLocation(255), { page: 15, pageSlot: 15, chunkSlot: 255 });
+  assert.deepEqual(tokenLocation(256), { page: 16, pageSlot: 0, chunkSlot: 0 });
+  assert.deepEqual(tokenLocation(1024), { page: 64, pageSlot: 0, chunkSlot: 0 });
+  assert.deepEqual(kvHeadSlice(0, 0, 0, 0), { start: 0, end: 128, firstByte: 0, endByte: 256 });
+  assert.equal(kvHeadSlice(1, 0, 0, 0).firstByte, 14 * 1024 ** 2);
+  assert.equal(kvHeadSlice(1, 27, 255, 7).endByte, 28 * 1024 ** 2);
 });
 
 test("request ID is distinct from the five stored key fields", () => {

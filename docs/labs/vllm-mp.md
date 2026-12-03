@@ -1,6 +1,6 @@
 # 实验 3 · 用真实 vLLM 验证跨进程命中
 
-**目标**是沿同一对请求验证 A 的 STORE、B 的 LOOKUP 与实际 RETRIEVE。三项通过后，用首 token 变化和两个重启对照定位命中的前提。探针使用真实 CUDA 推理与随机权重，直接传入 token ID。常规 B 请求有 1024 个共享前缀 token 和 8 个不同的尾部 token。[探针源码](https://github.com/KimmoZAG/LMCache-Reading/blob/main/labs/probe.py)
+**目标**是用相同的分块参数验证 A 的 STORE、B 的 LOOKUP 与实际 RETRIEVE。探针用 seed 构造与自习室问答案例等长的 token ID，使用真实 CUDA 推理与随机权重。常规 B 请求有 1024 个共享前缀 token 和 8 个问题位置。三项通过后，用首 token 变化和两个重启对照定位命中的前提。[课程案例](../concepts/prefix.md#chunk-align) · [探针源码](https://github.com/KimmoZAG/LMCache-Reading/blob/main/labs/probe.py)
 
 ## 1. 准备运行环境
 

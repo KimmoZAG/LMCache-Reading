@@ -7,7 +7,7 @@ import {
 export const mpRequestSteps = [
   {
     stage: "A · LOOKUP 未命中",
-    detail: "没有已发布的前缀对象。A 的 1032 个位置进入 prefill。",
+    detail: "A 想取消明天的自习室预约。手册前缀首次出现，1032 个位置进入 prefill。",
     written: 0, matched: null, loaded: 0,
   },
   {
@@ -27,7 +27,7 @@ export const mpRequestSteps = [
   },
   {
     stage: "B · LOOKUP 命中",
-    detail: "B 的 1024-token 连续前缀可读。Scheduler 据此分配 64 个 16-token GPU block。",
+    detail: "B 问超过十五分钟未签到怎么办。相同手册的 1024-token 前缀可读，调度器分配 64 个 16-token GPU block。",
     written: 4, matched: 1024, loaded: 0,
   },
   {

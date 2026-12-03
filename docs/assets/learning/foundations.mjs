@@ -1,3 +1,5 @@
+import { chunkExample } from "./chunk-example-data.mjs";
+import { chunkInspector } from "./chunk-inspector.mjs";
 import {
   chunkCoverage, commonPrefix, differentKeyFields, kvBytesPerToken, parseTokenIds,
 } from "./models.mjs";
@@ -48,8 +50,13 @@ function tokenEditor(label, value) {
 }
 
 function tokenPair(root, complete) {
-  const a = tokenEditor("请求 A 的 token ID", "1 2 3 4 5 6 7 8 9 10");
-  const b = tokenEditor("请求 B 的 token ID", "1 2 3 4 5 6 7 8 91 92");
+  const sharedEnd = chunkExample.prefixTokens.slice(-8).map(([id]) => id);
+  const requestA = [...sharedEnd, ...chunkExample.tails.A.tokens.map(([id]) => id)];
+  const requestB = [...sharedEnd, ...chunkExample.tails.B.tokens.map(([id]) => id)];
+  const changedSeventh = [...requestA];
+  changedSeventh[6] += 1;
+  const a = tokenEditor("请求 A 末段的 token ID", requestA.join(" "));
+  const b = tokenEditor("请求 B 末段的 token ID", requestB.join(" "));
   const result = element("div");
   const explanation = status();
 
@@ -85,19 +92,19 @@ function tokenPair(root, complete) {
   }
 
   function loadPreset(sequence) {
-    a.input.value = "1 2 3 4 5 6 7 8 9 10";
-    b.input.value = sequence;
+    a.input.value = requestA.join(" ");
+    b.input.value = sequence.join(" ");
     render(true);
   }
 
   onInput([a, b], () => render(true));
   root.append(
-    note("用空格或逗号隔开，绿色表示共有前缀，橙色标出第一个差异。"),
+    note("这里截取手册末尾 8 个 token，再接上各自的问题。可编辑 ID，橙色标出短序列里的第一个差异。"),
     controls(a, b),
     actions(
-      button("改尾巴", () => loadPreset("1 2 3 4 5 6 7 8 91 92")),
-      button("改第 7 个", () => loadPreset("1 2 3 4 5 6 99 8 9 10")),
-      button("增添前置 token", () => loadPreset("251 1 2 3 4 5 6 7 8 9 10")),
+      button("比较原来的两个问题", () => loadPreset(requestB)),
+      button("改第 7 个", () => loadPreset(changedSeventh)),
+      button("增添前置 token", () => loadPreset([requestA[0] + 1, ...requestA])),
     ),
     result,
     explanation,
@@ -106,6 +113,9 @@ function tokenPair(root, complete) {
 }
 
 function chunkAlign(root, complete) {
+  const inspector = element("section", "", "lm-chunk-inspector");
+  inspector.setAttribute("aria-label", "自习室问答的 chunk 存储图");
+  chunkInspector(inspector, complete);
   const prefix = numberControl("共有前缀 token", 1000, 0, 8192);
   const chunk = selectControl("LMCache chunk 大小", [[128, "128 tokens"], [256, "256 tokens"], [512, "512 tokens"]], 256);
   const results = element("div");
@@ -135,7 +145,15 @@ function chunkAlign(root, complete) {
     chunk.input.value = 256;
     render(true);
   }));
-  root.append(note("假设完整的前缀块都可读，vLLM 的 APC 关闭。"), controls(prefix, chunk), actions(...presets), results, explanation);
+  root.append(
+    inspector,
+    element("h4", "改变前缀长度试算边界", "lm-inspect-subheading"),
+    note("假设完整的前缀块都可读，vLLM 的 APC 关闭。"),
+    controls(prefix, chunk),
+    actions(...presets),
+    results,
+    explanation,
+  );
   render(false);
 }
 

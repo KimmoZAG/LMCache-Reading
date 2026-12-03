@@ -1,18 +1,17 @@
 # 前缀、分块与链式哈希
 
-同一篇文档出现在两个请求里，能省多少 prefill？比较最终的 token ID，从开头数到第一处差异，再按缓存的 chunk 大小取整。A 和 B 的尾巴各有 8 个不同 token，前面共享 1024 个 token。
+请求 A 和 B 都从同一份《青禾图书馆自习室预约手册》开始。把完整输入分词，从开头数到第一处 token ID 差异，再按 chunk 大小取整，就能预测可以加载多少块。
 
 ## 从字符串到可比较的序列
 
 服务会先渲染聊天模板，再进行 token 化。BOS、角色标记、换行、工具定义、系统消息和截断策略都会改变输入。文本拼接处也可能重新分词。调试命中时，记录模板和 tokenizer revision，比较引擎实际收到的整条 token 序列。用原始 token ID 运行实验，可以固定差异恰好出现在第一个或最后几个位置。[vLLM 前缀缓存的输入条件](https://docs.vllm.ai/en/stable/design/prefix_caching/)
 
-```text
-A: [t0, ..., t1023] [80, 80, 80, 80, 80, 80, 80, 80]
-B: [t0, ..., t1023] [81, 81, 81, 81, 81, 81, 81, 81]
-C: [u0, ..., t1023] [81, 81, 81, 81, 81, 81, 81, 81]
-```
+| 请求 | 共用的前 1024 个 token | 追加的问题 | 问题的第一个 token |
+| --- | --- | --- | --- |
+| A | 手册与提问提示 | 怎样取消明天的自习室预约？ | 「怎样」 · `102066` |
+| B | 手册与提问提示 | 超过十五分钟未签到怎么办？ | 「超过」 · `100381` |
 
-两份输入的前缀长度是从索引 0 开始连续相等的位置数。A 与 B 的共同前缀为 1024，B 与 C 为 0。[无需 GPU 的核对方法](../labs/prefix-cache.md)
+示例直接对完整文本分词，参数为 `add_special_tokens=False`。两条输入开头的「请阅读下面」依次对应 ID `14880`、`101113`、`100431`。第一处差异在从 0 开始数的 1024 号位置。两个问题各有 8 个 token，完整输入各有 1032 个 token。[固定版本分词器](https://huggingface.co/Qwen/Qwen3-0.6B/blob/c1899de289a04d12100db370d81485cdf75e47ca/tokenizer.json)
 
 ### 比较两份 token 序列 { #token-pair }
 
@@ -35,11 +34,15 @@ vLLM 将 GPU KV 空间分页，实验的引擎 block 是 16 token。LMCache 搬�
 
 对 1000+8 的输入，实验预期读回 768 token，仍要为剩余 240 个输入位置做 prefill，含共同的 232 个 token 与新尾巴的 8 个 token。[边界实验](../labs/benchmark.md#boundary)
 
-### 试算 chunk 边界 { #chunk-align }
+### 点开 chunk 看 token 和 KV 存在哪里 { #chunk-align }
+
+依次点一个 chunk、一个 GPU 逻辑页，再点一个 token。两行绿色块使用同一组对象键。换到 B 的尾部，可以看到「超过」占用的输入位置。GPU 页号是请求内的逻辑序号，实际 block ID 由 vLLM 分配。
 
 <div class="lm-exercise" data-lm-module="chunk-align" role="region" aria-labelledby="chunk-align">
-<noscript><p>启用 JavaScript 后可在这里运行练习。</p></noscript>
+<noscript><p>启用 JavaScript 后可逐级展开 chunk、GPU 页和 token。</p></noscript>
 </div>
+
+一个完整 chunk 对应 256 个 token ID，协议把这些 ID 打包为 1024 字节。STORE 为同一段位置保存的载荷是形状为 `[2, 28, 256, 1024]` 的 FP16 KV 张量，占 28 MiB。图中的字节位置按这个单卡全注意力布局计算。对象键中的 chunk hash 由 LMCache 固定版本的 BLAKE3 实现生成。[ID 打包](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/token_codec.py#L29) · [张量布局](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/modules/engine_driven_transfer.py#L383) · [块哈希](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/v1/multiprocess/token_hasher.py#L242)
 
 ## 为什么块键要记住前一块
 

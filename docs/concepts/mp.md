@@ -1,6 +1,6 @@
 # A 写入与 B 读回总览
 
-A 与 B 的输入各有 1032 个 token。前 1024 个相同，最后 8 个各不相同。固定课程的单卡 vLLM + LMCache MP 配置，关闭 vLLM 的 APC，使用独立 MP 服务的 CPU L1。把共同前缀的四个 256-token chunk 记为 `K0 K1 K2 K3`。[实验配置](../labs/vllm-mp.md)
+A 问「怎样取消明天的自习室预约？」B 问「超过十五分钟未签到怎么办？」两条请求都把同一份预约手册放在开头。手册与提问提示占 1024 个 token，分别加上 8 个问题 token。沿课程的单卡 vLLM + LMCache MP 配置，关闭 vLLM 的 APC，由独立 MP 服务的 CPU L1 持有共享前缀的四个块 `K0 K1 K2 K3`。[点开四个块看实际 token](prefix.md#chunk-align) · [实验配置](../labs/vllm-mp.md)
 
 ## 一条请求时间线 { #request-sequence }
 
@@ -22,9 +22,9 @@ sequenceDiagram
     W->>W: 计算 B 的八个尾部位置并采样
 ```
 
-A 先查询，得到空范围。vLLM worker 计算 1032 个输入位置，前 1024 个位置形成四个完整块。STORE 把这些块写到 CPU L1。探针等 A 的 L1 写入计数增加四块再提交 B，因此 B 的 LOOKUP 查询的是已发布的数据。
+A 的取消预约请求先查询，得到空范围。vLLM worker 计算 1032 个输入位置，前 1024 个位置形成四个完整块。STORE 把这些块写到 CPU L1。实验探针等 A 的 L1 写入计数增加四块再提交 B，因此 B 的 LOOKUP 查询的是已发布的数据。
 
-B 查询时，服务端准备四块连续可读的前缀，scheduler 据此分配 GPU block。worker 通过 RETRIEVE 把四个 chunk 的约 112 MiB KV 搬进目标位置。回填完成后，模型按自己的尾部 token 继续计算和生成。[容量计算](capacity.md#kv-size)
+B 的签到超时请求到达时，服务端准备四块连续可读的前缀，scheduler 据此分配 GPU block。worker 通过 RETRIEVE 把四个 chunk 的约 112 MiB KV 搬进目标位置。回填完成后，模型处理从「超过」开始的 8 个问题 token。[容量计算](capacity.md#kv-size)
 
 ## 三个操作分别交付什么 { #operation-contracts }
 

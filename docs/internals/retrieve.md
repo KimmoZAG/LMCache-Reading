@@ -1,6 +1,6 @@
 # RETRIEVE · 把已准备的 KV 回填 GPU
 
-A 的四个块已写入 CPU L1。B 的 LOOKUP 给出 1024 个可用输入位置。接下来要把这段 KV 放入 B 在 GPU 上新分配的位置，worker 才能利用它计算其余 8 个位置。RETRIEVE 交付的是**目标 GPU block 内可用的 K/V**。
+A 为取消预约请求写下的手册前缀已在 CPU L1。B 查询签到超时时，LOOKUP 给出 1024 个可用输入位置。接下来要把这段 KV 放入 B 在 GPU 上新分配的位置，worker 才能利用它计算自己的 8 个问题 token。RETRIEVE 交付的是**目标 GPU block 内可用的 K/V**。
 
 ## 1. 从逻辑范围变成 GPU 目标
 

@@ -1,6 +1,6 @@
 # STORE · 从 GPU 写入 L1
 
-A 查空后计算 1032 个输入位置。接下来四个完整 chunk 要从 vLLM 的 GPU paged KV 进入 LMCache。STORE 的交付点是**对象已经成功写完并可被后续 LOOKUP 使用**。本章沿实验的 `engine_driven` inline 路径。
+A 的取消预约请求查空后，vLLM 计算手册和问题的 1032 个位置。接下来，手册前缀的四个完整 chunk 从 GPU paged KV 进入 LMCache。STORE 的交付点是**对象已经成功写完并可被后续 LOOKUP 使用**。本章沿实验的 `engine_driven` inline 路径。
 
 ## 1. 从 GPU block 收集完整 chunk
 

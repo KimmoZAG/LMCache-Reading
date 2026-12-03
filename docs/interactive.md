@@ -9,8 +9,8 @@
 ## 从输入到缓存块
 
 - [逐步推进 prefill 与 decode](concepts/kv-cache.md#kv-timeline){ data-lm-link="kv-timeline" }。比较冷请求和前缀已缓存时，哪些位置建立 KV。
-- [比较两份 token 序列](concepts/prefix.md#token-pair){ data-lm-link="token-pair" }。编辑请求，找出前缀从哪里断开。
-- [试算 chunk 边界](concepts/prefix.md#chunk-align){ data-lm-link="chunk-align" }。切换 255、256、257、1000 和 1024 tokens。
+- [比较两份 token 序列](concepts/prefix.md#token-pair){ data-lm-link="token-pair" }。编辑从手册末段和问题取得的分词，找到第一个差异。
+- [点开 chunk 看 token 和 KV 存在哪里](concepts/prefix.md#chunk-align){ data-lm-link="chunk-align" }。查看 GPU 页内的 token ID 和 L1 张量的字节位置，再试算不同的分块边界。
 - [看看改一个 token 怎样影响后续块键](concepts/prefix.md#hash-chain){ data-lm-link="hash-chain" }。替换某个位置，追踪键的变化。
 - [变更对象键字段](concepts/cache-identity.md#key-identity){ data-lm-link="key-identity" }。切换模型、rank、组、salt 和请求 ID。
 - [计算 KV 和 L1 容量](concepts/capacity.md#kv-budget){ data-lm-link="kv-budget" }。用模型形状、KV 精度和块大小换算字节数。
