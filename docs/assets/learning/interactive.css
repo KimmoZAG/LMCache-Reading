@@ -461,6 +461,59 @@
   font-size: 0.95rem;
 }
 
+.lm-hash-diagram,
+.lm-chain-row {
+  display: grid;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+}
+
+.lm-hash-diagram {
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
+  text-align: center;
+}
+
+.lm-hash-previous,
+.lm-hash-block {
+  display: grid;
+  align-content: center;
+  gap: 0.25rem;
+  height: 100%;
+  padding: 0.55rem;
+  border: 1px solid var(--lm-line);
+  border-radius: 0.35rem;
+  overflow-wrap: anywhere;
+  background: var(--md-default-bg-color);
+}
+
+.lm-hash-previous {
+  background: var(--lm-gpu-bg);
+  color: var(--lm-gpu-ink);
+}
+
+.lm-exercise .lm-hash-arrow {
+  margin: 0.38rem 0;
+  text-align: center;
+  font-size: 0.75rem;
+}
+
+.lm-chain-row {
+  grid-template-columns: auto minmax(8rem, 1fr) minmax(0, 1.25fr);
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--lm-line);
+}
+
+.lm-chain-digests {
+  display: grid;
+  justify-items: start;
+  gap: 0.15rem;
+}
+
+.lm-chain-row .lm-token {
+  justify-self: start;
+}
+
 .lm-exercise .lm-hash-result {
   display: flex;
   flex-wrap: wrap;
@@ -475,6 +528,19 @@
 }
 
 @media (max-width: 30rem) {
+  .lm-hash-diagram {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+
+  .lm-chain-row {
+    grid-template-columns: auto 1fr;
+  }
+
+  .lm-chain-row .lm-token {
+    grid-column: 1 / -1;
+  }
+
   .lm-controls {
     gap: 0.45rem;
   }

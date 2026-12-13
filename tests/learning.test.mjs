@@ -69,6 +69,21 @@ test("the study room requests split into four shared chunks and separate questio
   for (const { text } of Object.values(tails)) assert.ok(homepage.includes(text));
 });
 
+test("changing one manual ID alters its block hash and every later digest", () => {
+  const { prefixTokens, hashes, changedHashes } = chunkExample;
+  assert.equal(prefixTokens[210][0], 104294);
+  assert.equal(prefixTokens[325][0], 101510);
+  for (const [position, variant] of Object.entries(changedHashes)) {
+    const firstChanged = Math.floor(Number(position) / 256);
+    assert.equal(variant.length, hashes.length);
+    assert.equal(commonPrefix(hashes, variant), firstChanged);
+    for (let index = firstChanged; index < hashes.length; index += 1) {
+      assert.match(variant[index], /^[a-f0-9]{64}$/u);
+      assert.notEqual(variant[index], hashes[index]);
+    }
+  }
+});
+
 test("the chunk viewer separates wire IDs, GPU pages and FP16 KV bytes", () => {
   assert.equal(packedTokenBytes(14880), "00 00 3A 20");
   assert.equal(packedTokenBytes(102066), "00 01 8E B2");

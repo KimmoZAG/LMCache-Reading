@@ -266,6 +266,21 @@ export const chunkExample = {
     "ad1d0a5002df4019e9915edfda75ba588a96f36e25028055b664d01c2832dcf9",
     "a9c00753f00ada9b8a4e95c93b72fe9ddc0a69a7d9ed4893fa2583ee43e7cfb1",
   ],
+  // BLAKE3 over the same prefix with one ID replaced by 105134 ("三十").
+  changedHashes: {
+    210: [
+      "90c36de3ef5c11a756e94cef2f7437067ec4ff4b64f8d2726136b6697702b72d",
+      "bbdc90f04c7d506c5828260c6ffdcbff90a13e34b0e50c91ae32f731123ac4b8",
+      "510f3574c3120b669aa79bab8c76e05fc7ec39512d0e202140c8ca4058468b79",
+      "76d42fcffbc980719f82060ab5285be5a269035e9e47a72160aa5ee8e0e86288",
+    ],
+    325: [
+      "b833017e10c062e492b0d98afca630b688691885fd6594409f3e32080b8c0b45",
+      "17e2b878b2f11d7f650b722ba233e53d25bc440acf389e165d2e3687a6b04765",
+      "50f0fe429892e7fe79baeab78c7bdf7275a2049a086f870915c5caca5f1257cd",
+      "b9d1a8cc5de9fa1625e3f21cba4c6a4688e13e5454b5a346c8f6e35d8262e11c",
+    ],
+  },
   tails: {
     A: {
       text: "怎样取消明天的自习室预约？",

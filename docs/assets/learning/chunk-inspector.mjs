@@ -79,7 +79,7 @@ export function chunkInspector(root, complete) {
   const hashLabel = element("summary");
   hashDetails.append(
     hashLabel,
-    note("这一段编号和前一块的哈希共同算出这个值。LOOKUP 和 STORE 用它组成查找、写入 KV 的同一个对象键。"),
+    note("下方结果属于整块的 256 个位置。切换页或点选原文片段时，仍在查看同一块。"),
     hashText,
   );
   const plane = selectControl("张量分量", [[0, "K"], [1, "V"]]);
@@ -123,7 +123,7 @@ export function chunkInspector(root, complete) {
     selectTile(tokenTiles, position - pageStart);
     const { id, piece } = readToken(position);
     const { page, pageSlot, chunkSlot } = tokenLocation(position);
-    const wire = note("编号写成 4 字节发送给 LMCache ");
+    const wire = note("所选 token 的编号用 4 字节表示为 ");
     wire.append(element("code", packedTokenBytes(id)));
     tokenData.replaceChildren(
       stats(
@@ -168,12 +168,12 @@ export function chunkInspector(root, complete) {
     const pageCount = Math.ceil((chunkEnd - chunkStart) / PAGE_SIZE);
     selection.textContent = tail
       ? `${label} 的问题尾部，位置 [${chunkStart}, ${chunkEnd})。LOOKUP 以完整的 256 个位置为一块。尾部的 ${segment.tokens.length} 个位置由各自的请求计算。`
-      : `${label} · K${index}，位置 [${chunkStart}, ${chunkEnd})，由 ${pageCount} 个 GPU 页承载。A 写入的 KV 供 B 读回，这个 L1 对象占 ${CHUNK_BYTES / 1024 ** 2} MiB。`;
+      : `${label} · 第 ${index + 1} 块，位置 [${chunkStart}, ${chunkEnd})，由 ${pageCount} 个 GPU 页承载。A 写入的 KV 供 B 读回，这个 L1 对象占 ${CHUNK_BYTES / 1024 ** 2} MiB。`;
     tensorPanel.hidden = tail;
     hashDetails.hidden = tail;
     if (!tail) {
       hashDetails.open = false;
-      hashLabel.textContent = `展开 K${index} 的块哈希（用于查、存 KV）`;
+      hashLabel.textContent = `第 ${index + 1} 块的完整哈希 · ${hashes[index].slice(0, 12)}…`;
       hashText.textContent = hashes[index];
     }
     pageTiles = Array.from({ length: pageCount }, (_, at) => {
@@ -196,7 +196,7 @@ export function chunkInspector(root, complete) {
       const isTail = index === hashes.length;
       const start = index * CHUNK_SIZE;
       const count = isTail ? tail.tokens.length : CHUNK_SIZE;
-      const title = isTail ? "尾部" : `K${index}`;
+      const title = isTail ? "尾部" : `第 ${index + 1} 块`;
       const range = `${start}–${start + count - 1}`;
       return tile(title, range, `${label} 的${title}，位置 ${range}`, () => {
         showChunk(label, index);
@@ -218,12 +218,12 @@ export function chunkInspector(root, complete) {
   const detail = element("div", "", "lm-inspect-detail");
   detail.append(
     selection,
+    hashDetails,
     element("strong", "GPU 逻辑页 · 每页 16 个位置"),
     pages,
     pageText,
     tokens,
     tokenData,
-    hashDetails,
     tensorPanel,
   );
   root.append(

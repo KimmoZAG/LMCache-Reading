@@ -9,9 +9,9 @@
 ## 从输入到缓存块
 
 - [逐步推进 prefill 与 decode](concepts/kv-cache.md#kv-timeline){ data-lm-link="kv-timeline" }。比较冷请求和前缀已缓存时，哪些位置建立 KV。
-- [比较两份 token 序列](concepts/prefix.md#token-pair){ data-lm-link="token-pair" }。编辑从手册末段和问题取得的分词，找到第一个差异。
-- [跟着「请」走到一次缓存命中](concepts/prefix.md#chunk-align){ data-lm-link="chunk-align" }。从片段的词表编号算到块哈希，再用 A、B 两条请求演示查缓存和写入。
-- [看看改一个 token 怎样影响后续块键](concepts/prefix.md#hash-chain){ data-lm-link="hash-chain" }。替换某个位置，追踪键的变化。
+- [找到两条请求的第一个差异](concepts/prefix.md#token-pair){ data-lm-link="token-pair" }。比较指定位置的片段和词表编号。
+- [沿着前两块，看哈希怎样传下去](concepts/prefix.md#chunk-align){ data-lm-link="chunk-align" }。把第 1 块的哈希带入第 2 块，再跟着 A 和 B 查、存、读回 KV。
+- [改一个编号，观察四个块哈希](concepts/prefix.md#hash-chain){ data-lm-link="hash-chain" }。改变手册里的时限，比较各块的编号和哈希。
 - [变更对象键字段](concepts/cache-identity.md#key-identity){ data-lm-link="key-identity" }。切换模型、rank、组、salt 和请求 ID。
 - [计算 KV 和 L1 容量](concepts/capacity.md#kv-budget){ data-lm-link="kv-budget" }。用模型形状、KV 精度和块大小换算字节数。
 

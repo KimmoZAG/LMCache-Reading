@@ -1,5 +1,5 @@
 import { chunkExample } from "./chunk-example-data.mjs";
-import { chunkInspector } from "./chunk-inspector.mjs";
+import { CHUNK_SIZE, chunkInspector, packedTokenBytes } from "./chunk-inspector.mjs";
 import { chunkWalkthrough } from "./chunk-walkthrough.mjs";
 import {
   chunkCoverage, commonPrefix, differentKeyFields, kvBytesPerToken, parseTokenIds,
@@ -99,7 +99,39 @@ function tokenPair(root, complete) {
   }
 
   onInput([a, b], () => render(true));
-  root.append(
+  const { prefixTokens, prefixText, tails } = chunkExample;
+  const source = Array.from(prefixText);
+  const comparison = element("div");
+  const conclusion = status();
+  const positions = [0, 1, 2, prefixTokens.length - 1, prefixTokens.length];
+  const choices = positions.map(position => button(`位置 ${position}`, () => {
+    compare(position);
+    complete();
+  }));
+
+  function compare(position) {
+    choices.forEach((choice, index) => choice.setAttribute("aria-pressed", String(positions[index] === position)));
+    const shared = position < prefixTokens.length;
+    const values = Object.entries(tails).map(([label, tail]) => {
+      const [id, start, end] = shared ? prefixTokens[position] : tail.tokens[0];
+      const chars = shared ? source : Array.from(tail.text);
+      const piece = chars.slice(start, end).join("").replace("\n", "换行");
+      return [`请求 ${label}`, `「${piece}」 · ID ${id}`];
+    });
+    comparison.replaceChildren(stats(...values));
+    conclusion.textContent = shared
+      ? `位置 ${position} 的两个编号相同。`
+      : `位置 ${position} 首次不同。前面连续相同的 ${position} 个 token 就是共同前缀。`;
+  }
+
+  const encoding = element("details", "", "lm-inspect-details");
+  encoding.append(
+    element("summary", "编号 14880 在传输时怎样表示"),
+    note(`把「请」的编号 14880 写成十六进制并补足 4 字节，高位在前，就得到 ${packedTokenBytes(prefixTokens[0][0])}。两种写法表示同一个整数。`),
+  );
+  const editor = element("details", "", "lm-inspect-details");
+  editor.append(
+    element("summary", "自己改一段编号，重新比较"),
     note("这里截取手册末尾 8 个 token，再接上各自的问题。可编辑 ID，橙色标出短序列里的第一个差异。"),
     controls(a, b),
     actions(
@@ -110,12 +142,24 @@ function tokenPair(root, complete) {
     result,
     explanation,
   );
+  root.append(
+    element("strong", "同一份手册，两个问题"),
+    note(`A 问「${tails.A.text}」`),
+    note(`B 问「${tails.B.text}」`),
+    note("从开头几个位置看起，再跳到手册末尾的 1023 和问题开头的 1024。"),
+    actions(...choices),
+    comparison,
+    conclusion,
+    encoding,
+    editor,
+  );
+  compare(0);
   render(false);
 }
 
 function chunkAlign(root, complete) {
   const walkthrough = element("section", "", "lm-chunk-walkthrough");
-  walkthrough.setAttribute("aria-label", "从词表编号到查写缓存");
+  walkthrough.setAttribute("aria-label", "从整块哈希到缓存复用");
   chunkWalkthrough(walkthrough, complete);
 
   const inspector = element("section", "", "lm-chunk-inspector");
@@ -123,7 +167,7 @@ function chunkAlign(root, complete) {
   chunkInspector(inspector, complete);
   const inspectDetails = element("details", "", "lm-inspect-details");
   inspectDetails.append(element("summary", "继续查看 chunk 对应的 GPU 页和 KV 张量"), inspector);
-  const prefix = numberControl("共有前缀 token", 1000, 0, 8192);
+  const prefix = numberControl("共有前缀 token", 1024, 0, 8192);
   const chunk = selectControl("LMCache chunk 大小", [[128, "128 tokens"], [256, "256 tokens"], [512, "512 tokens"]], 256);
   const results = element("div");
   const explanation = status();
@@ -166,38 +210,65 @@ function chunkAlign(root, complete) {
 }
 
 function hashChain(root, complete) {
-  const mutation = selectControl("改动位置", [[0, "原样重发"], [1, "替换第 1 个"], [5, "替换第 5 个"], [9, "替换第 9 个"]]);
-  const display = element("div");
+  const { hashes, prefixTokens, changedHashes } = chunkExample;
+  const scenarios = [
+    { label: "只换问题", position: prefixTokens.length, values: hashes },
+    { label: "改第 1 块的取消时限", position: 210, values: changedHashes[210] },
+    { label: "改第 2 块的签到时限", position: 325, values: changedHashes[325] },
+  ];
+  const description = note("");
+  const display = element("div", "", "lm-chain-rows");
   const explanation = status();
-  const original = Array.from({ length: 12 }, (_, index) => index + 1);
+  const choices = scenarios.map(scenario => button(scenario.label, () => {
+    render(scenario);
+    complete();
+  }));
 
-  function render(mark) {
-    const variant = [...original];
-    const changed = Number(mutation.input.value);
-    if (changed) variant[changed - 1] = 99;
-    const prefix = commonPrefix(original, variant);
-    const { chunks } = chunkCoverage(prefix, 4);
-    const rows = [1, 2, 3].map(block => {
-      const start = (block - 1) * 4;
-      const end = start + 4;
-      const left = original.slice(start, end).join(" ");
-      const right = variant.slice(start, end).join(" ");
-      return [
-        `块 ${block}`,
-        left,
-        right,
-        `h${block} → ${block <= chunks ? `h${block}` : `h′${block}`}`,
-        block <= chunks ? "相同" : left === right ? "受前序键影响" : "块内容改变",
-      ];
-    });
-    display.replaceChildren(table(["块", "A 的 token", "B 的 token", "A 键 → B 键", "判断"], rows));
-    explanation.textContent = `最长可复用范围为 ${chunks} 个整块。前序键改变的块即使内容相同也会生成新键。`;
-    if (mark) complete();
+  function render(scenario) {
+    choices.forEach((choice, index) => choice.setAttribute("aria-pressed", String(scenario === scenarios[index])));
+    const { position, values } = scenario;
+    const changedBlock = Math.floor(position / CHUNK_SIZE);
+    if (position === prefixTokens.length) {
+      description.textContent = "B 把问题开头的「怎样」换成「超过」。差异从位置 1024 开始，落在四个完整块之后。";
+    } else {
+      const [id, start, end] = prefixTokens[position];
+      const piece = Array.from(chunkExample.prefixText).slice(start, end).join("");
+      description.textContent = `B 只替换手册位置 ${position} 的一个编号，把「${piece}」${id} 改成「三十」105134。A 仍用原手册。`;
+    }
+    const matched = commonPrefix(hashes, values);
+    display.replaceChildren(...hashes.map((original, index) => {
+      const same = original === values[index];
+      const row = element("div", "", "lm-chain-row");
+      const reason = element("span", "", "lm-token");
+      if (same) {
+        reason.classList.add("lm-reuse");
+        reason.textContent = "两项输入都相同";
+      } else if (index === changedBlock) {
+        reason.classList.add("lm-boundary");
+        reason.textContent = "本块改了 1 个编号";
+      } else {
+        reason.classList.add("lm-compute");
+        reason.textContent = "本块编号相同，前序哈希变了";
+      }
+      const pair = element("div", "", "lm-chain-digests");
+      pair.append(
+        element("code", `A ${original.slice(0, 12)}…`),
+        element("code", `B ${values[index].slice(0, 12)}…`),
+      );
+      row.append(element("strong", `第 ${index + 1} 块`), pair, reason);
+      return row;
+    }));
+    explanation.textContent = `从头连续命中 ${matched} 个整块，可复用 ${matched * CHUNK_SIZE} 个位置的 KV。`;
   }
 
-  onInput([mutation], () => render(true));
-  root.append(note("每块 4 个 token。h 用来表示哈希身份，比较的是输入与前序依赖。"), controls(mutation), display, explanation);
-  render(false);
+  root.append(
+    actions(...choices),
+    description,
+    element("strong", "逐块比较 A 和 B 的哈希（各显示前 12 位）"),
+    display,
+    explanation,
+  );
+  render(scenarios[0]);
 }
 
 function keyIdentity(root, complete) {
