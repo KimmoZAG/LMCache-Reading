@@ -197,3 +197,14 @@ export function quiz(root, scenarios, complete) {
   root.append(controls(scenario), prompt, choices, feedback, tally);
   show();
 }
+
+export function challenge(root, question, choices, answer, complete) {
+  const response = status();
+  const options = choices.map(([label, reason], index) => button(label, () => {
+    const correct = index === answer;
+    response.textContent = (correct ? "答对了。" : "再看一眼图。") + reason;
+    options.forEach((item, at) => item.setAttribute("aria-pressed", String(at === index)));
+    if (correct) complete();
+  }));
+  root.replaceChildren(element("strong", question), actions(...options), response);
+}

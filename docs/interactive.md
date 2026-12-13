@@ -1,24 +1,33 @@
 # 互动练习索引
 
-按课程顺序汇总 18 项互动。练习位于相应章节里，读完正文后可直接操作。也可在这里定位同一课的练习。[查看课程顺序](start/roadmap.md#course-order)
+按课程顺序汇总 24 项互动。练习位于相应章节里，读完正文后可直接操作。也可在这里定位同一课的练习。[查看课程顺序](start/roadmap.md#course-order)
 
 <div class="lm-progress" data-lm-progress hidden></div>
 
 完成记录保存在当前浏览器。「继续」会打开列表中最前一项尚未完成的练习。
 
-## 从输入到缓存块
+## 从文字到块哈希
 
-- [逐步推进 prefill 与 decode](concepts/kv-cache.md#kv-timeline){ data-lm-link="kv-timeline" }。比较冷请求和前缀已缓存时，哪些位置建立 KV。
+- [比较两次处理输入的计算量](concepts/kv-cache.md#kv-timeline){ data-lm-link="kv-timeline" }。看复用手册之后还有哪些位置需要计算。
 - [找到两条请求的第一个差异](concepts/prefix.md#token-pair){ data-lm-link="token-pair" }。比较指定位置的片段和词表编号。
-- [沿着前两块，看哈希怎样传下去](concepts/prefix.md#chunk-align){ data-lm-link="chunk-align" }。把第 1 块的哈希带入第 2 块，再跟着 A 和 B 查、存、读回 KV。
+- [把前一块的哈希传给下一块](concepts/prefix.md#chunk-align){ data-lm-link="chunk-align" }。核对两个块的输入与输出。
 - [改一个编号，观察四个块哈希](concepts/prefix.md#hash-chain){ data-lm-link="hash-chain" }。改变手册里的时限，比较各块的编号和哈希。
-- [变更对象键字段](concepts/cache-identity.md#key-identity){ data-lm-link="key-identity" }。切换模型、rank、组、salt 和请求 ID。
-- [计算 KV 和 L1 容量](concepts/capacity.md#kv-budget){ data-lm-link="kv-budget" }。用模型形状、KV 精度和块大小换算字节数。
 
 ## LMCache 主数据流
 
-- [沿着 A 写完再推进 B](concepts/mp.md#mp-trace){ data-lm-link="mp-trace" }。依次看到 A 写入、B 查询和 GPU 回填。
-- [推进写入计数与读取时序](internals/store.md#counter-trace){ data-lm-link="counter-trace" }。切换 B 的提交时机，验证 A 写完前后的区别。
+- [回放 A 和 B 的八个时刻](concepts/mp.md#mp-trace){ data-lm-link="mp-trace" }。总览 · 同一份手册读两次。
+- [用 A 查询空缓存](internals/lookup.md#lookup-cold){ data-lm-link="lookup-cold" }。A 首次查询 · LOOKUP。
+- [让 A 读一遍手册和问题](internals/prefill.md#prefill-kv){ data-lm-link="prefill-kv" }。A 计算输入 · Prefill。
+- [把 A 的 64 页收集成四块](internals/store.md#store-chunks){ data-lm-link="store-chunks" }。A 保存四块 · STORE。
+- [改变 B 到达的时机](internals/publish.md#counter-trace){ data-lm-link="counter-trace" }。写完前后 · 两次对照。
+- [移除一块，预测查询停在哪里](internals/lookup-hit.md#lookup-prefix){ data-lm-link="lookup-prefix" }。B 确认连续前缀 · LOOKUP。
+- [选出 B 的前缀需要的页数](internals/allocate.md#allocate-pages){ data-lm-link="allocate-pages" }。给 B 分配 GPU 页。
+- [把 KV 放进 B 的 GPU 页](internals/retrieve.md#retrieve-chunks){ data-lm-link="retrieve-chunks" }。B 读回并续算 · RETRIEVE。
+
+## 原理与源码
+
+- [变更对象键字段](concepts/cache-identity.md#key-identity){ data-lm-link="key-identity" }。切换模型、rank、组、salt 和请求 ID。
+- [计算 KV 和 L1 容量](concepts/capacity.md#kv-budget){ data-lm-link="kv-budget" }。用模型形状、KV 精度和块大小换算字节数。
 - [分配本地命中与外部回填](internals/connector.md#apc-coverage){ data-lm-link="apc-coverage" }。改变 GPU 已有与外部可读的范围。
 - [切换 inline、SHM 和 CUDA IPC](internals/transfer.md#transfer-path){ data-lm-link="transfer-path" }。逐段查看载荷走向和搬运方。
 

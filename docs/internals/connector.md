@@ -1,6 +1,6 @@
 # 从调度器跟到 worker
 
-以 B 的 1032 个输入 token 为例，从调度侧“有多少外部 KV”一路跟到 worker 拿到 GPU slots。记录输入 token 范围、逻辑 chunk 命中范围和物理 GPU block ID，就能看出每一阶段在交换什么。[MP Connector 源码](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L556)
+B 查到 1024 个位置后，调度器负责决定要加载哪一段并分配目标页，执行模型的进程（worker）负责按页号填入 KV。连接器（connector）在两端传递这份安排。读下面的代码时，先找出谁拿到了命中长度，再找出谁拿到了页号。[MP Connector 源码](https://github.com/LMCache/LMCache/blob/v0.5.7.post1/lmcache/integration/vllm/lmcache_mp_connector.py#L556)
 
 ## 先注册布局
 

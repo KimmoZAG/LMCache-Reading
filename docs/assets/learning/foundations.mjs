@@ -1,42 +1,42 @@
 import { chunkExample } from "./chunk-example-data.mjs";
-import { CHUNK_SIZE, chunkInspector, packedTokenBytes } from "./chunk-inspector.mjs";
+import { CHUNK_SIZE, packedTokenBytes } from "./chunk-inspector.mjs";
 import { chunkWalkthrough } from "./chunk-walkthrough.mjs";
 import {
   chunkCoverage, commonPrefix, differentKeyFields, kvBytesPerToken, parseTokenIds,
 } from "./models.mjs";
 import {
-  actions, button, checkbox, controls, element, labelControl, note, numberControl, numberValues,
+  actions, button, challenge, checkbox, controls, element, labelControl, note, numberControl, numberValues,
   onInput, selectControl, stats, status, stepper, strip, table,
 } from "./ui.mjs";
 
 function kvTimeline(root, complete) {
-  const mode = selectControl("初始缓存", [["cold", "冷请求"], ["hot", "已有前 4 个位置的 KV"]]);
-  const cells = element("div", "", "lm-tokens");
+  const mode = selectControl("B 读手册时", [["cold", "没有可复用的 KV"], ["hot", "手册的 KV 已在 GPU 上"]]);
+  const view = element("div");
   const explanation = status();
+  const test = element("div");
   const steps = [
-    "六个输入位置进入引擎。首个生成 token 还未采样。",
-    "确认已有的 KV。高亮的位置来自可复用前缀。",
-    "Prefill 补齐需要计算的输入位置。末位的 logits 用于采样。",
-    "首个生成 token y₁ 已选出。下一步处理 y₁ 时会给它追加 KV。",
-    "Decode 使用之前所有位置的 KV，计算 y₁ 的 KV 后选出 y₂。",
+    "输入就绪。手册与提示共 1024 个位置，后面是 8 个位置的签到问题。",
+    "处理输入（Prefill）。",
+    "模型选出回答的第一个 token。它还没有作为新的输入被处理。",
+    "继续生成（Decode）。处理刚选出的 token，追加它的 KV，再选出下一个 token。",
   ];
   const navigation = stepper(() => steps, (text, index) => {
-    const cached = mode.input.value === "hot" ? 4 : 0;
-    cells.replaceChildren();
-    for (let token = 1; token <= 6; token += 1) {
-      let state = "待计算";
-      if (index >= 1 && token <= cached) state = "复用";
-      else if (index >= 2) state = "已算 KV";
-      const kind = state === "复用" ? "reuse" : state === "已算 KV" ? "compute" : "pending";
-      cells.append(element("span", `x${token} · ${state}`, `lm-token lm-${kind}`));
-    }
-    if (index >= 3) cells.append(element("span", index === 3 ? "y₁ · 已采样" : "y₁ · 已算 KV", "lm-token lm-compute"));
-    if (index === 4) cells.append(element("span", "y₂ · 已采样", "lm-token lm-pending"));
-    explanation.textContent = index === 1 && !cached ? "冷请求的六个位置都要建立 KV。" : text;
-  }, complete);
-
+    const reused = mode.input.value === "hot" ? 1024 : 0;
+    const computed = index > 0 ? 1032 - reused : 0;
+    view.replaceChildren(
+      stats(["手册和提示", reused ? "复用 1024" : index > 0 ? "已算 1024" : "待算 1024"],
+        ["签到问题", index > 0 ? "已算 8" : "待算 8"], ["已选出回答 token", Math.max(0, index - 1)]),
+      strip([{value: reused, kind: "reuse"}, {value: computed, kind: "compute"}], 1032),
+    );
+    explanation.textContent = text + (index === 1 ? `本轮新算了 ${computed} 个输入位置。` : "");
+    test.replaceChildren();
+  }, () => challenge(test, "如果手册的 KV 已在 GPU 上，B 的输入有多少位置还要新算？", [
+    ["1032 个", "没有复用时才要从头处理整份手册。"],
+    ["8 个", "签到问题是新内容，手册的 KV 可以继续用。"],
+    ["0 个", "两位读者的问题不同，仍需处理新问题。"],
+  ], 1, complete), next => ["处理输入", "选出第一个回答 token", "继续生成"][steps.indexOf(next) - 1] ?? "已完成生成示例");
   onInput([mode], navigation.reset);
-  root.append(controls(mode), cells, navigation.view, explanation);
+  root.append(controls(mode), view, navigation.view, explanation, test);
   navigation.reset();
 }
 
@@ -159,14 +159,9 @@ function tokenPair(root, complete) {
 
 function chunkAlign(root, complete) {
   const walkthrough = element("section", "", "lm-chunk-walkthrough");
-  walkthrough.setAttribute("aria-label", "从整块哈希到缓存复用");
+  walkthrough.setAttribute("aria-label", "前两块的哈希计算");
   chunkWalkthrough(walkthrough, complete);
 
-  const inspector = element("section", "", "lm-chunk-inspector");
-  inspector.setAttribute("aria-label", "自习室问答的 chunk 存储图");
-  chunkInspector(inspector, complete);
-  const inspectDetails = element("details", "", "lm-inspect-details");
-  inspectDetails.append(element("summary", "继续查看 chunk 对应的 GPU 页和 KV 张量"), inspector);
   const prefix = numberControl("共有前缀 token", 1024, 0, 8192);
   const chunk = selectControl("LMCache chunk 大小", [[128, "128 tokens"], [256, "256 tokens"], [512, "512 tokens"]], 256);
   const results = element("div");
@@ -183,10 +178,10 @@ function chunkAlign(root, complete) {
     const size = Number(chunk.input.value);
     const { chunks, covered, remainder } = chunkCoverage(tokens, size);
     results.replaceChildren(
-      stats(["完整 chunk", chunks], ["回填 token", covered], ["共有但未对齐", remainder]),
+      stats(["完整 chunk", chunks], ["整块覆盖位置", covered], ["共有但未对齐", remainder]),
       strip([{ value: covered, kind: "reuse" }, { value: remainder, kind: "boundary" }, { value: 8, kind: "compute" }]),
     );
-    explanation.textContent = `共有前缀 ${tokens} 加 8 个新尾部 token，剩余 prefill 为 ${remainder + 8} 个位置。`;
+    explanation.textContent = `共有前缀 ${tokens} 加 8 个新尾部 token，整块以外还有 ${remainder + 8} 个位置。`;
     if (mark) complete();
   }
 
@@ -199,13 +194,13 @@ function chunkAlign(root, complete) {
   const boundaryDetails = element("details", "", "lm-inspect-details");
   boundaryDetails.append(
     element("summary", "试算前缀长度和分块边界"),
-    note("假设完整的前缀块都可读，vLLM 的 APC 关闭。"),
+    note("只数从开头起能放入完整块的位置。"),
     controls(prefix, chunk),
     actions(...presets),
     results,
     explanation,
   );
-  root.append(walkthrough, inspectDetails, boundaryDetails);
+  root.append(walkthrough, boundaryDetails);
   render(false);
 }
 
@@ -283,15 +278,16 @@ function keyIdentity(root, complete) {
   const explanation = status();
 
   function render(mark) {
-    const baseline = { hash: "h4" };
-    const variant = { hash: "h4" };
+    const baseline = { hash: chunkExample.hashes[3] };
+    const variant = { ...baseline };
+    const preview = baseline.hash.slice(0, 12) + "…";
     for (const choice of choices) {
       baseline[choice.key] = choice.original;
       variant[choice.key] = choice.input.checked ? choice.changed : choice.original;
     }
     const differences = differentKeyFields(baseline, variant);
     const fields = [
-      ["块哈希", "h4", "h4", "参与"],
+      ["第 4 块的哈希", preview, preview, "参与"],
       ...choices.map(choice => [choice.key, baseline[choice.key], variant[choice.key], choice.key === "requestId" ? "用于会话跟踪" : "参与"]),
     ];
     display.replaceChildren(table(["字段", "请求 A", "请求 B", "作用"], fields));

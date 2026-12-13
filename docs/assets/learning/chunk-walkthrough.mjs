@@ -1,6 +1,6 @@
 import { chunkExample } from "./chunk-example-data.mjs";
 import { CHUNK_SIZE } from "./chunk-inspector.mjs";
-import { element, note, stats, stepper } from "./ui.mjs";
+import { challenge, element, note, stepper } from "./ui.mjs";
 
 function hashDiagram(index, ids) {
   const { hashes } = chunkExample;
@@ -31,8 +31,7 @@ function hashDiagram(index, ids) {
 }
 
 export function chunkWalkthrough(root, complete) {
-  const { prefixTokens, hashes, tails } = chunkExample;
-  const inputLength = prefixTokens.length + tails.A.tokens.length;
+  const { prefixTokens, hashes } = chunkExample;
   const title = element("h4", "", "lm-walkthrough-title");
   title.setAttribute("aria-live", "polite");
   const content = element("div");
@@ -52,57 +51,17 @@ export function chunkWalkthrough(root, complete) {
     content.replaceChildren(note(explanation), hashDiagram(index, ids), details);
   }
 
-  function showOperation({ explanation, written, outcome }) {
-    content.replaceChildren(
-      note(explanation),
-      stats(
-        ["第 1 块的哈希（节选）", hashes[0].slice(0, 12) + "…"],
-        ["缓存里第 1 块的内容", written ? "位置 0–255 的 K/V 向量" : "空"],
-        ["这一步的结果", outcome],
-      ),
-    );
-  }
-
-  const steps = [
-    { title: "第 1 块 · 256 个编号算出一个块哈希", index: 0, show: showHashes },
-    { action: "把这个哈希传给第 2 块", title: "第 2 块 · 接上第 1 块的哈希", index: 1, show: showHashes },
-    {
-      action: "A 查缓存 · LOOKUP",
-      title: "A 第一次查，缓存为空",
-      explanation: `A 问「${tails.A.text}」四个完整块各有一个哈希。用每个块的哈希和模型等信息组成查找用的键。LOOKUP 从头检查哪些块已经有 KV，这次 GPU 需要计算全部 ${inputLength} 个位置。`,
-      written: false,
-      outcome: "0 个位置可复用",
-      show: showOperation,
-    },
-    {
-      action: "A 写入 KV · STORE",
-      title: "A 算完后，把四块 KV 存起来",
-      explanation: "STORE 按刚才的四个键，分别写入 GPU 算出的 K/V 向量。每块保存 256 个位置的计算结果。最后 8 个问题 token 留在整块之外。",
-      written: true,
-      outcome: `${hashes.length} 个完整块已写入`,
-      show: showOperation,
-    },
-    {
-      action: "B 查缓存 · LOOKUP",
-      title: "B 用相同的键查到四块 KV",
-      explanation: `B 问「${tails.B.text}」问题从位置 1024 开始变化。在此之前，四块的编号和前序哈希都相同。模型和缓存配置也相同，所以 LOOKUP 能找到 A 写入的四块。`,
-      written: true,
-      outcome: `${prefixTokens.length} 个位置可复用`,
-      show: showOperation,
-    },
-    {
-      action: "B 读回 KV · RETRIEVE",
-      title: "B 把四块 KV 读回 GPU",
-      explanation: `RETRIEVE 将这四个块的 K/V 向量放入 B 的 GPU 空间。B 接着计算自己的 ${tails.B.tokens.length} 个问题 token。`,
-      written: true,
-      outcome: `${hashes.length} 个完整块已回填 GPU`,
-      show: showOperation,
-    },
-  ];
-  const navigation = stepper(() => steps, step => {
-    title.textContent = step.title;
-    step.show(step);
-  }, complete, next => next?.action ?? "演示完成");
-  root.append(title, content, navigation.view);
+  const test = element("div");
+  const steps = ["第 1 块 · 从起始值开始", "第 2 块 · 接上第 1 块的哈希"];
+  const navigation = stepper(() => steps, (label, index) => {
+    title.textContent = label;
+    showHashes({ index });
+    test.replaceChildren();
+  }, () => challenge(test, "第 2 块的哈希由什么算出？", [
+    ["最后一个 token ID", "这只描述一个词表项，无法代表前面的内容。"],
+    ["第 2 块的 256 个编号", "还缺第 1 块传下来的值。"],
+    ["前一块的哈希和本块的 256 个编号", "第 2 块的结果包含了前两块的上下文。"],
+  ], 2, complete), next => next ? "把这个哈希传给第 2 块" : "已传给第 2 块");
+  root.append(title, content, navigation.view, test);
   navigation.reset();
 }

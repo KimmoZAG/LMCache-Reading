@@ -4,9 +4,7 @@ title: 首页
 
 # LMCache 学习手册
 
-跟着两次图书馆预约答疑，沿 vLLM 的输入 token 走到 LMCache 的查找、写入和读回，最后用实验核对实际加载的块数和耗时。
-
-[开始学习](start/roadmap.md){ .md-button .md-button--primary }
+图书馆每天都有人问自习室的事。每次只换最后一句问题，模型却可能要从头读一遍同样的手册。LMCache 可以把上次读手册时算出的数据保存下来，让下一次请求接着用。
 
 ## 两次自习室预约答疑 { #study-room-example }
 
@@ -21,9 +19,6 @@ title: 首页
 | A | 怎样取消明天的自习室预约？ |
 | B | 超过十五分钟未签到怎么办？ |
 
-用固定版本的 Qwen3-0.6B 分词器处理这两条原始文本输入，得到 1024 个共享 token 和各自的 8 个问题 token。每个 chunk 有 256 个 token，所以共享部分正好分成四块。
+这门课跟着同一份手册走。先看模型留下了什么，再亲手查找、保存和读回这些数据，最后用实验判断这样做是否更快。前面的互动只需要浏览器。
 
-```text
-A  取消预约    LOOKUP 未命中 → GPU 计算 → STORE 写入四块
-B  签到超时    LOOKUP 命中四块 → RETRIEVE 回填 GPU → 计算问题尾部
-```
+[开始学习](start/roadmap.md){ .md-button .md-button--primary }

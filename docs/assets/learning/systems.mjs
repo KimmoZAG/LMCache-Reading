@@ -1,61 +1,9 @@
+import { flow } from "./flow.mjs";
 import { promotePrefix, TeachingCache } from "./models.mjs";
 import {
   actions, button, checkbox, controls, element, note, onInput, quiz,
   selectControl, stats, status, stepper, strip,
 } from "./ui.mjs";
-
-export const mpRequestSteps = [
-  {
-    stage: "A · LOOKUP 未命中",
-    detail: "A 想取消明天的自习室预约。手册前缀首次出现，1032 个位置进入 prefill。",
-    written: 0, matched: null, loaded: 0,
-  },
-  {
-    stage: "A · Prefill",
-    detail: "GPU 计算全部输入，前 1024 个位置组成四个完整 chunk。",
-    written: 0, matched: null, loaded: 0,
-  },
-  {
-    stage: "A · STORE 在途",
-    detail: "Worker 收集完整 chunk 并提交写回。A 的生成结果可以先返回。",
-    written: 0, matched: null, loaded: 0,
-  },
-  {
-    stage: "A · STORE 完成",
-    detail: "K0 至 K3 写入 CPU L1。探针观察到写入增加四块后才提交 B。",
-    written: 4, matched: null, loaded: 0,
-  },
-  {
-    stage: "B · LOOKUP 命中",
-    detail: "B 问超过十五分钟未签到怎么办。相同手册的 1024-token 前缀可读，调度器分配 64 个 16-token GPU block。",
-    written: 4, matched: 1024, loaded: 0,
-  },
-  {
-    stage: "B · RETRIEVE 完成",
-    detail: "Worker 将四个 chunk 的约 112 MiB KV 回填到新分配的 GPU block。",
-    written: 4, matched: 1024, loaded: 4,
-  },
-  {
-    stage: "B · 计算尾部",
-    detail: "复用已回填的前缀，为新尾部的八个位置做 prefill，然后采样首个生成 token。",
-    written: 4, matched: 1024, loaded: 4,
-  },
-];
-
-function mpTrace(root, complete) {
-  const view = element("div", "", "lm-stage");
-  const explanation = status();
-  const navigation = stepper(() => mpRequestSteps, ({ stage, detail, written, matched, loaded }) => {
-    const available = matched === null ? "待查询" : `${matched} tokens`;
-    view.replaceChildren(
-      element("strong", stage),
-      stats(["A 已写入（块）", written], ["B LOOKUP 可读", available], ["B 已回填（块）", loaded]),
-    );
-    explanation.textContent = detail;
-  }, complete);
-  root.append(view, navigation.view, explanation);
-  navigation.reset();
-}
 
 function apcCoverage(root, complete) {
   const values = [0, 256, 512, 768, 1024].map(value => [value, `${value} tokens`]);
@@ -207,41 +155,10 @@ function restartQuiz(root, complete) {
   ], complete);
 }
 
-const counterSteps = {
-  early: [
-    ["A 调用返回", "A 的 KV 已算出，异步写回还在途中。", 0, 0],
-    ["B 开始 lookup", "本轮示例里 A 尚未发布。B 读不到这段外部前缀。", 0, 0],
-    ["A 写入完成", "四块出现在 L1。已经完成查询的 B 不会在这条时间线上重新查询。", 4, 0],
-  ],
-  wait: [
-    ["A 调用返回", "A 的 KV 已算出，异步写回还在途中。", 0, 0],
-    ["观察写入完成", "A 的 L1 写入 counter 增加四块。此时发送 B。", 4, 0],
-    ["B 读回", "B 查询到四个完整块，读取结束事件增加加载计数。", 4, 4],
-  ],
-};
-
-function counterTrace(root, complete) {
-  const timing = selectControl("何时提交 B", [["early", "A 的生成一返回就提交"], ["wait", "等 A 的 L1 写计数增加再提交"]]);
-  const view = element("div", "", "lm-stage");
-  const explanation = status();
-  const navigation = stepper(() => counterSteps[timing.input.value], ([title, text, writes, loads]) => {
-    view.replaceChildren(
-      element("strong", title),
-      stats(["A 的 L1 写入增量", writes], ["B 的外部加载增量", loads]),
-    );
-    explanation.textContent = text;
-  }, complete);
-
-  onInput([timing], navigation.reset);
-  root.append(note("模拟写回晚于生成返回的情况，逐步比较两条请求时序。"), controls(timing), view, navigation.view, explanation);
-  navigation.reset();
-}
-
 export const systems = {
-  "mp-trace": mpTrace,
+  ...flow,
   "apc-coverage": apcCoverage,
   "transfer-path": transferPath,
   "lru-playground": lruPlayground,
   "restart-quiz": restartQuiz,
-  "counter-trace": counterTrace,
 };

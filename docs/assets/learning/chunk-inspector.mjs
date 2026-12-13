@@ -3,7 +3,7 @@ import { kvBytesPerToken } from "./models.mjs";
 import { button, controls, element, note, onInput, selectControl, stats, status } from "./ui.mjs";
 
 export const CHUNK_SIZE = 256;
-const PAGE_SIZE = 16;
+export const PAGE_SIZE = 16;
 const LAYERS = 28;
 const KV_HEADS = 8;
 const HEAD_DIM = 128;
@@ -54,7 +54,7 @@ function selectTile(tiles, index) {
   tiles.forEach((control, at) => control.setAttribute("aria-pressed", String(at === index)));
 }
 
-export function chunkInspector(root, complete) {
+export function chunkInspector(root) {
   const { prefixText, prefixTokens, hashes, tails } = chunkExample;
   const prompt = {
     shared: { chars: Array.from(prefixText), tokens: prefixTokens, start: 0 },
@@ -88,7 +88,7 @@ export function chunkInspector(root, complete) {
   const tensorSlice = element("code");
   const byteRange = status();
   tensorPanel.append(
-    element("strong", "STORE 写进 L1 的 K/V 向量"),
+    element("strong", "STORE 写进 LMCache 的 K/V 向量"),
     note("形状 [2, 28, 256, 1024] 对应 K/V、层、块内位置、8 个 KV 头的连续分量。每个 FP16 元素占 2 字节。"),
     controls(plane, layer, head),
     tensorSlice,
@@ -123,14 +123,14 @@ export function chunkInspector(root, complete) {
     selectTile(tokenTiles, position - pageStart);
     const { id, piece } = readToken(position);
     const { page, pageSlot, chunkSlot } = tokenLocation(position);
-    const wire = note("所选 token 的编号用 4 字节表示为 ");
-    wire.append(element("code", packedTokenBytes(id)));
+    const wire = note("同一个词表编号写成 4 字节（高位在前）为 ");
+    wire.append(element("code", packedTokenBytes(id)), "。完整块的 256 个编号以这种形式一起参与块哈希计算。");
     tokenData.replaceChildren(
       stats(
         ["输入位置", position],
         ["片段 → 词表编号", `「${displayPiece(piece)}」→ ${id}`],
         ["GPU 逻辑页 / 页内格", `${page} / ${pageSlot}`],
-        ["L1 块内位置", segment === prompt.shared ? chunkSlot : "这个尾部由模型计算"],
+        ["缓存块内位置", segment === prompt.shared ? chunkSlot : "这个尾部由模型计算"],
       ),
       wire,
     );
@@ -149,7 +149,6 @@ export function chunkInspector(root, complete) {
       const shown = displayPiece(piece);
       tokenTiles.push(tile(shown, String(id), `位置 ${position}，${shown}，ID ${id}`, () => {
         showToken(position);
-        complete();
       }, "lm-inspect-token"));
     }
     tokens.replaceChildren(...tokenTiles);
@@ -168,7 +167,7 @@ export function chunkInspector(root, complete) {
     const pageCount = Math.ceil((chunkEnd - chunkStart) / PAGE_SIZE);
     selection.textContent = tail
       ? `${label} 的问题尾部，位置 [${chunkStart}, ${chunkEnd})。LOOKUP 以完整的 256 个位置为一块。尾部的 ${segment.tokens.length} 个位置由各自的请求计算。`
-      : `${label} · 第 ${index + 1} 块，位置 [${chunkStart}, ${chunkEnd})，由 ${pageCount} 个 GPU 页承载。A 写入的 KV 供 B 读回，这个 L1 对象占 ${CHUNK_BYTES / 1024 ** 2} MiB。`;
+      : `${label} · 第 ${index + 1} 块，位置 [${chunkStart}, ${chunkEnd})，由 ${pageCount} 个 GPU 页承载。A 写入的 KV 供 B 读回，这个内存对象占 ${CHUNK_BYTES / 1024 ** 2} MiB。`;
     tensorPanel.hidden = tail;
     hashDetails.hidden = tail;
     if (!tail) {
@@ -200,7 +199,6 @@ export function chunkInspector(root, complete) {
       const range = `${start}–${start + count - 1}`;
       return tile(title, range, `${label} 的${title}，位置 ${range}`, () => {
         showChunk(label, index);
-        complete();
       }, isTail ? "lm-inspect-tail" : "lm-inspect-shared");
     });
     blocks.append(...chunkTiles[label]);

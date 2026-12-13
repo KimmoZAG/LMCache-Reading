@@ -10,13 +10,14 @@ import {
   benchmarkRows, cacheEconomics, chunkCoverage, commonPrefix, differentKeyFields, kvBytesPerToken,
   median, parseTokenIds, promotePrefix, reorderedDocuments, scheduleRequests, TeachingCache,
 } from "../docs/assets/learning/models.mjs";
-import { mpRequestSteps, systems } from "../docs/assets/learning/systems.mjs";
+import { lookupPrefix, mpRequestSteps, pageMap } from "../docs/assets/learning/flow.mjs";
+import { systems } from "../docs/assets/learning/systems.mjs";
 
 test("every registered exercise has a linked section and a unique catalog entry", () => {
   const modules = { ...foundations, ...systems, ...evaluation };
   const catalog = readFileSync(new URL("../docs/interactive.md", import.meta.url), "utf8");
   const entries = [...catalog.matchAll(/\]\(([^#)]+)#([^)\s]+)\)\{ data-lm-link="([^"]+)" \}/g)];
-  assert.equal(entries.length, 18);
+  assert.equal(entries.length, 24);
   assert.deepEqual(entries.map(([, , , id]) => id).sort(), Object.keys(modules).sort());
 
   for (const [, path, anchor, id] of entries) {
@@ -157,10 +158,32 @@ test("the MP exercise publishes A before B looks up, then retrieves before B com
     [0, null, 0],
     [4, null, 0],
     [4, 1024, 0],
+    [4, 1024, 0],
     [4, 1024, 4],
     [4, 1024, 4],
   ]);
   assert.match(mpRequestSteps[3].stage, /STORE/u);
   assert.match(mpRequestSteps[4].stage, /LOOKUP/u);
-  assert.match(mpRequestSteps[5].stage, /RETRIEVE/u);
+  assert.match(mpRequestSteps[6].stage, /RETRIEVE/u);
+});
+
+test("LOOKUP stops at the first missing chunk for every subset of the manual", () => {
+  for (let mask = 0; mask < 16; mask++) {
+    const present = Array.from({length: 4}, (_, index) => Boolean(mask & (1 << index)));
+    const count = [...present, false].indexOf(false);
+    assert.deepEqual(lookupPrefix(present), { count, matched: count * 256, compute: 1032 - count * 256 });
+  }
+});
+
+test("STORE and RETRIEVE cover the same input positions with separate page maps", () => {
+  for (const request of ["A", "B"]) {
+    const pages = [0, 1, 2, 3].flatMap(index => pageMap(index, request));
+    assert.equal(pages.length, 64);
+    assert.equal(new Set(pages.map(page => page.id)).size, 64);
+    pages.forEach(({ logical, start, end }, i) => {
+      assert.deepEqual([logical, start, end], [i, i * 16, i * 16 + 15]);
+    });
+  }
+  assert.deepEqual(pageMap(0, "A").map(p => p.id).filter((_, i) => [0, 1, 15].includes(i)), [3, 20, 56]);
+  assert.equal(pageMap(0, "B")[0].id, 41);
 });

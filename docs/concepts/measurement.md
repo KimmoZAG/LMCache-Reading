@@ -21,7 +21,7 @@
 
 ### 推进写入计数与读取时序 { #counter-trace }
 
-在写入章节用同一组 A、B 切换提交时机，核对写完成前后的计数。[练习 · 写入计数与读取时序](../internals/store.md#counter-trace)
+回看两次 B 的查询结果，区分写入完成、查到可读范围与读回完成。[练习 · 写入计数与读取时序](../internals/publish.md#counter-trace)
 
 ## 用同一套定义读分母
 

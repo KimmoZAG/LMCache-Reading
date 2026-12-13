@@ -9,25 +9,35 @@ extra_css = ["assets/learning/interactive.css"]
 extra_javascript = ["assets/learning/index.mjs"]
 nav = [
   { "首页" = "index.md" },
-  { "学习路线" = "start/roadmap.md" },
-  { "从输入到缓存块" = [
-    { "一次推理里的 KV Cache" = "concepts/kv-cache.md" },
+  { "01 · 为什么需要 LMCache" = [
+    { "从重复阅读到复用计算" = "start/roadmap.md" },
+  ] },
+  { "02 · 模型读到什么" = [
+    { "从文字到 KV Cache" = "concepts/kv-cache.md" },
+  ] },
+  { "03 · 找出共同部分" = [
     { "前缀、分块与链式哈希" = "concepts/prefix.md" },
+  ] },
+  { "04 · LMCache 主数据流" = [
+    { "总览 · 同一份手册读两次" = "concepts/mp.md" },
+    { "A 首次查询 · LOOKUP" = "internals/lookup.md" },
+    { "A 计算输入 · Prefill" = "internals/prefill.md" },
+    { "A 保存四块 · STORE" = "internals/store.md" },
+    { "写完前后 · 两次对照" = "internals/publish.md" },
+    { "B 确认连续前缀 · LOOKUP" = "internals/lookup-hit.md" },
+    { "给 B 分配 GPU 页" = "internals/allocate.md" },
+    { "B 读回并续算 · RETRIEVE" = "internals/retrieve.md" },
+  ] },
+  { "05 · 原理与源码" = [
     { "缓存键与模型身份" = "concepts/cache-identity.md" },
     { "计算 KV 大小与缓存容量" = "concepts/capacity.md" },
-    { "实验 1 · 预测前缀命中" = "labs/prefix-cache.md" },
-  ] },
-  { "LMCache 主数据流" = [
-    { "A 写入与 B 读回总览" = "concepts/mp.md" },
-    { "LOOKUP · 定位可读前缀" = "internals/lookup.md" },
-    { "STORE · 从 GPU 写入 L1" = "internals/store.md" },
-    { "RETRIEVE · 把 KV 回填 GPU" = "internals/retrieve.md" },
     { "从调度器跟到 worker" = "internals/connector.md" },
     { "KV 传输路径" = "internals/transfer.md" },
     { "L1、L2 与缓存生命周期" = "internals/storage.md" },
     { "源码阅读地图" = "internals/source-map.md" },
   ] },
-  { "实验、测量与诊断" = [
+  { "06 · 实验与应用" = [
+    { "实验 1 · 预测前缀命中" = "labs/prefix-cache.md" },
     { "实验 2 · LRU、缓存域和重启" = "labs/cache-lifecycle.md" },
     { "指标与延迟成本" = "concepts/measurement.md" },
     { "实验 3 · vLLM 跨进程命中" = "labs/vllm-mp.md" },
@@ -35,8 +45,6 @@ nav = [
     { "实测记录" = "evaluation/results.md" },
     { "按请求阶段排查" = "evaluation/troubleshooting.md" },
     { "什么时候值得用 LMCache" = "evaluation/decision.md" },
-  ] },
-  { "进阶与项目" = [
     { "P/D 分离与跨引擎 KV 交接" = "advanced/disaggregation.md" },
     { "CacheBlend 与非前缀片段" = "advanced/cacheblend.md" },
     { "综合项目 · 评估文档问答缓存" = "advanced/capstone.md" },
